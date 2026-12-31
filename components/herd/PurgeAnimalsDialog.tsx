@@ -94,7 +94,7 @@ function PurgeAnimalsForm({
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(false);
 
-  const { animalIds, earTags, calvings, emptied, openManejo } = animalsPurge(
+  const { animalIds, earTags, calvings, doses, emptied, openManejo } = animalsPurge(
     ids,
     animals,
     manejoSessions
@@ -134,7 +134,7 @@ function PurgeAnimalsForm({
 
       <div className="grid gap-1.5 text-sm">
         <p className="font-mono text-ink">{formatEarTagList([...earTags].sort(compareEarTags))}</p>
-        <ReproductionPurgeNote calvings={calvings} />
+        <ReproductionPurgeNote calvings={calvings} doses={doses} />
       </div>
 
       {emptied.length > 0 ? (

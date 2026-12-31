@@ -186,7 +186,7 @@ export function InseminationChuteForm({
             ) : allOut ? (
               <AttentionNotice className="mt-1">
                 {bulls.length === 1 ? `${bulls[0].name} acabou.` : "Os touros desta inseminação acabaram."}{" "}
-                Pule as vacas que faltam ou registre uma compra na aba Touros.
+                Pule as vacas que faltam, ou registre uma compra ou corrija o estoque na aba Touros.
               </AttentionNotice>
             ) : soldOut ? (
               <AttentionNotice className="mt-1">

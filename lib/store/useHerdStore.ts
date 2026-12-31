@@ -33,6 +33,7 @@ import type {
   PlanGroup,
   PregnancyDiagnosis,
   ScheduleTreatmentsInput,
+  SemenAdjustment,
   SemenBull,
   SemenPurchase,
   SeriesFrequency,
@@ -62,7 +63,7 @@ import {
 } from "@/lib/offline/snapshot";
 import { can, type FarmRole, type MemberPreset, type Permissions } from "@/lib/domain/permissions";
 import { isPartoOf, movePartoWithCalf } from "@/lib/domain/reproduction";
-import type { BullRemovalBlock } from "@/lib/domain/semen";
+import { bullStock, type BullRemovalBlock } from "@/lib/domain/semen";
 import { selectActivePermissions } from "@/lib/store/selectors";
 import type { MyInvite } from "@/lib/api/domains/invites/useCases/BrowseMine.useCase";
 import type { ImportAnimalPayload } from "@/lib/domain/herdImport";
@@ -628,6 +629,15 @@ export interface HerdStore extends HerdData {
    * the store's count was behind the server's.
    */
   removeSemenPurchase: (bullId: string, purchaseId: string) => Promise<boolean>;
+  /**
+   * Corrects a bull's stock to the doses counted in the botijão. False when the
+   * stock changed on the server meanwhile (409 stock_changed); the herd is then
+   * reloaded, for the farmer to check the count against the new number.
+   */
+  adjustSemenStock: (
+    bullId: string,
+    input: { counted: number; notes?: string }
+  ) => Promise<boolean>;
   /**
    * Deletes a bull with its purchases. Null once it is gone; otherwise what
    * the server found holding it (409), after which the herd is reloaded,
@@ -1369,6 +1379,23 @@ async function reloadUnderFila(): Promise<void> {
 
 /** The active farm, for the fila: another farm's ops wait until it is active. */
 const activeFarm = () => useHerdStore.getState().activeFarmId ?? undefined;
+
+/**
+ * Doses of a bull that already left the botijão but not the server's stock: the
+ * passes of this phone still to be sent, and the ones refused for lack of doses,
+ * which go again once the stock is corrected.
+ */
+async function dosesInFila(bullId: string): Promise<number> {
+  const ops = await getOutbox().list(getSyncUser() ?? "", activeFarm() ?? -1);
+  return ops.filter(
+    (op) =>
+      op.kind === "complete" &&
+      op.body.semenBullId === bullId &&
+      (op.state === "queued" ||
+        op.state === "sending" ||
+        (op.state === "conflict" && op.detail?.error === "out_of_stock"))
+  ).length;
+}
 
 /** Hooks the fila's engine to this store (the first call builds it; see wireOffline). */
 function startOffline(): void {
@@ -2758,6 +2785,38 @@ export const useHerdStore = create<HerdStore>()((set, get) => ({
     set((s) => ({
       semenBulls: withPurchases(s.semenBulls, bullId, (purchases) =>
         purchases.filter((p) => p.id !== purchaseId)
+      ),
+    }));
+    return true;
+  },
+
+  adjustSemenStock: async (bullId, { counted, notes }) => {
+    const queued = await dosesInFila(bullId);
+    const { semenBulls, animals } = get();
+    const bull = semenBulls.find((b) => b.id === bullId);
+    if (!bull) throw new Error(`Semen bull ${bullId} not found in herd store`);
+    const local = animals
+      .flatMap((animal) => animal.reproduction?.breedings ?? [])
+      .filter((b) => b.semenBullId === bullId && b.localOpId !== undefined).length;
+    const { data, error } = await api["semen-bulls"]({ id: bullId }).adjustments.post({
+      counted: counted + queued,
+      // The server does not know the coberturas still on this phone.
+      expected: bullStock(bull, animals).left + local,
+      notes,
+    });
+    if (error) {
+      const detail = error.value as { error?: string };
+      if (error.status === CONFLICT && detail.error === "stock_changed") {
+        await reloadUnderFila();
+        return false;
+      }
+      apiFail("corrigir o estoque", error);
+    }
+    const { adjustment } = data as { adjustment: SemenAdjustment | null };
+    if (adjustment === null) return true;
+    set((s) => ({
+      semenBulls: s.semenBulls.map((b) =>
+        b.id === bullId ? { ...b, adjustments: [...(b.adjustments ?? []), adjustment] } : b
       ),
     }));
     return true;

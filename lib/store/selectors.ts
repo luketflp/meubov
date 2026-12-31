@@ -366,7 +366,8 @@ export function canDeleteLot(
 
 /**
  * What deleting `herd` takes from the reproduction records: the partos that
- * brought its calves in, on dams that stay.
+ * brought its calves in, on dams that stay, and the doses its coberturas give
+ * back to the stock of the farm's bulls.
  */
 function reproductionPurge(herd: Animal[], animals: Animal[]) {
   const purged = new Set(herd.map((animal) => animal.id));
@@ -379,12 +380,15 @@ function reproductionPurge(herd: Animal[], animals: Animal[]) {
         const calf = calfByTag.get(parto.calfEarTag);
         return calf !== undefined && isPartoOf(calf, parto);
       }).length,
+    doses: herd
+      .flatMap((animal) => animal.reproduction?.breedings ?? [])
+      .filter((breeding) => breeding.semenBullId !== undefined).length,
   };
 }
 
 /**
  * What "Excluir lote e animais" takes away, mirroring removeLot's purge: the
- * lot's live animals, the partos of {@link reproductionPurge}, the
+ * lot's live animals, the partos and doses of {@link reproductionPurge}, the
  * manejos only they fill, and whether an open manejo holding one of them (or
  * heading into the lot) refuses it for now.
  */
@@ -406,7 +410,7 @@ export function lotPurge(lotId: string, animals: Animal[], manejoSessions: Manej
 
 /**
  * What "Excluir" on the herd's selection takes away, mirroring purgeAnimals:
- * the live animals among `ids`, the partos of
+ * the live animals among `ids`, the partos and doses of
  * {@link reproductionPurge}, the manejos only they fill, and whether an open
  * manejo holding one of them refuses it for now.
  */

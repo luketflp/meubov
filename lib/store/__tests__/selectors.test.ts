@@ -1094,7 +1094,7 @@ describe("lotPurge", () => {
     expect(result.openManejo).toBe(false);
   });
 
-  it("counts the partos its calves leave on dams of other lotes", () => {
+  it("counts the partos its calves leave on dams of other lotes, and the doses that return", () => {
     const calfHere = makeAnimal({
       id: "a-4",
       earTag: "BZ52",
@@ -1120,13 +1120,16 @@ describe("lotPurge", () => {
       sex: "female",
       category: "cow",
       reproduction: {
-        breedings: [],
+        breedings: [
+          { id: "b1", date: "2026-08-01", type: "timedAI", bullEarTag: "NEL-4471", semenBullId: "sb-1" },
+        ],
         diagnoses: [],
         calvings: [{ date: "2026-09-07", calfEarTag: "BZ52" }],
       },
     });
     const result = lotPurge("lot-x", [calfHere, damAway, damHere], []);
     expect(result.calvings).toBe(1);
+    expect(result.doses).toBe(1);
   });
 
   it("flags an open manejo holding one of its animals or heading into it", () => {
@@ -1163,6 +1166,22 @@ describe("animalsPurge", () => {
   it("counts the parto of a calf whose birth date was corrected", () => {
     const corrected = { ...calf, birthDate: "2026-10-08" };
     expect(animalsPurge(new Set(["c-1"]), [corrected, dam], []).calvings).toBe(1);
+  });
+
+  it("counts the doses that return to the stock with the coberturas deleted", () => {
+    const cobertura = { date: "2026-08-01", type: "timedAI" as const, bullEarTag: "NEL-4471" };
+    const inseminated = {
+      ...dam,
+      reproduction: {
+        ...partos([]),
+        breedings: [
+          { ...cobertura, id: "b1", semenBullId: "sb-1" },
+          { ...cobertura, id: "b2" },
+        ],
+      },
+    };
+    expect(animalsPurge(new Set(["d-1"]), [calf, inseminated], []).doses).toBe(1);
+    expect(animalsPurge(new Set(["c-1"]), [calf, inseminated], []).doses).toBe(0);
   });
 
   it("takes the live animals ticked and the partos naming them on their birth date", () => {

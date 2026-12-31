@@ -191,7 +191,7 @@ export function SemenBullDialog({ bull }: SemenBullDialogProps) {
           <DialogTitle>{editing ? "Editar touro" : "Novo touro"}</DialogTitle>
           <DialogDescription>
             {editing
-              ? "Corrija o cadastro do touro. As compras e as doses usadas não mudam."
+              ? "Corrija o cadastro do touro. Para acertar a quantidade de doses, use Corrigir estoque."
               : "Cadastre o sêmen uma vez. Cada compra soma doses ao estoque e cada inseminação IATF usa uma."}
           </DialogDescription>
         </DialogHeader>

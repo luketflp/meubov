@@ -106,7 +106,11 @@ function PurgeLotForm({
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(false);
 
-  const { heads, calvings, emptied, openManejo } = lotPurge(lot.id, animals, manejoSessions);
+  const { heads, calvings, doses, emptied, openManejo } = lotPurge(
+    lot.id,
+    animals,
+    manejoSessions
+  );
   const withMoney = emptied.some(sessionHasMoney);
   const financeBlocked = withMoney && !canEditFinance;
   const blocked = openManejo || refused || financeBlocked;
@@ -141,7 +145,7 @@ function PurgeLotForm({
         </DialogDescription>
       </DialogHeader>
 
-      <ReproductionPurgeNote calvings={calvings} />
+      <ReproductionPurgeNote calvings={calvings} doses={doses} />
 
       {emptied.length > 0 ? (
         <div className="grid gap-1.5 text-sm">
