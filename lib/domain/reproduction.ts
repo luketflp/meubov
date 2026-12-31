@@ -2,10 +2,13 @@
  * Herd reproduction rules.
  */
 import type {
+  Animal,
   Breeding,
+  Calving,
   ReproductionRecord,
   DiagnosisResult,
   PregnancyDiagnosis,
+  Weighing,
 } from "@/lib/types";
 import { addDays, daysBetween } from "@/lib/domain/dates";
 
@@ -90,6 +93,110 @@ export function isPregnantNow(record: ReproductionRecord | undefined): boolean {
   const current = currentDiagnosis(record);
   if (current === null || current.result !== "pregnant") return false;
   return !hasCalvedSince(record, current.breeding.date);
+}
+
+/** What identifies a calf's birth: its brinco and the day it was born. */
+export type CalfBirth = Pick<Animal, "earTag" | "birthDate">;
+
+/** "2026-07-09" → "2026-09-07": how a CSV import used to misread a Brazilian date. */
+function swapDayMonth(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `${year}-${day}-${month}`;
+}
+
+/**
+ * True when the parto is the one that brought this calf in. The two are linked
+ * by the brinco as text, and their dates can disagree: one was corrected and the
+ * other was not. A parto less than a gestação away is still this calf's, and so
+ * is one dated its birth with day and month exchanged. Further than that it
+ * belongs to an older calf that carried the same brinco.
+ */
+export function isPartoOf(calf: CalfBirth, parto: Calving): boolean {
+  if (parto.calfEarTag !== calf.earTag) return false;
+  return (
+    Math.abs(daysBetween(calf.birthDate, parto.date)) < GESTATION_DAYS ||
+    parto.date === swapDayMonth(calf.birthDate)
+  );
+}
+
+/**
+ * True when nothing in the herd is the calf of this parto: no animal carries
+ * its brinco, or the one that does was born on the date of another parto
+ * (`partos`), which is then its own. A calf's only parto is never lost, even
+ * dated another day.
+ */
+export function partoLostItsCalf(
+  parto: Calving,
+  holder: Pick<Animal, "birthDate"> | undefined,
+  partos: readonly Calving[]
+): boolean {
+  if (!holder) return true;
+  return (
+    parto.date !== holder.birthDate &&
+    partos.some((p) => p.calfEarTag === parto.calfEarTag && p.date === holder.birthDate)
+  );
+}
+
+/**
+ * The partos, among `partos`, that follow this calf when its brinco or birth
+ * date is corrected: the ones that brought it in, minus a stale one it already
+ * replaced (see {@link partoLostItsCalf}).
+ */
+export function partosFollowing<P extends Calving>(calf: CalfBirth, partos: readonly P[]): P[] {
+  const named = partos.filter((parto) => isPartoOf(calf, parto));
+  return named.filter((parto) => !partoLostItsCalf(parto, calf, named));
+}
+
+const byDate = (a: { date: string }, b: { date: string }) =>
+  a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+
+/**
+ * The herd after a calf's brinco or birth date was corrected from `before` to
+ * `after`: its parto takes both, and the weighing of that parto's day (the
+ * peso ao nascer) moves to the new birth date, unless a manejo wrote it, which
+ * keeps the manejo's day. Mirrors UpdateAnimalUseCase; `animals` already holds
+ * the calf as `after`. Without a parto nothing moves.
+ */
+export function movePartoWithCalf(
+  animals: Animal[],
+  before: CalfBirth,
+  after: CalfBirth,
+  manejoWeighingIds: ReadonlySet<number> = new Set()
+): Animal[] {
+  const following = new Set(
+    partosFollowing(
+      before,
+      animals.flatMap((dam) => dam.reproduction?.calvings ?? [])
+    )
+  );
+  if (following.size === 0) return animals;
+  const birthDays = new Set([...following].map((parto) => parto.date));
+  return animals.map((animal) => {
+    let next = animal;
+    const record = animal.reproduction;
+    if (record?.calvings.some((parto) => following.has(parto))) {
+      const calvings = record.calvings
+        .map((parto) =>
+          following.has(parto)
+            ? { ...parto, calfEarTag: after.earTag, date: after.birthDate }
+            : parto
+        )
+        .sort(byDate);
+      next = { ...next, reproduction: { ...record, calvings } };
+    }
+    if (animal.earTag === after.earTag) {
+      // One still in the fila (localOpId) is a manejo's too.
+      const fromManejo = (w: Weighing) =>
+        w.localOpId !== undefined || (w.id !== undefined && manejoWeighingIds.has(w.id));
+      const weighings = animal.weighings
+        .map((w) =>
+          birthDays.has(w.date) && !fromManejo(w) ? { ...w, date: after.birthDate } : w
+        )
+        .sort(byDate);
+      next = { ...next, weighings };
+    }
+    return next;
+  });
 }
 
 /** What became of one breeding: its diagnosis and the calving it still forecasts. */

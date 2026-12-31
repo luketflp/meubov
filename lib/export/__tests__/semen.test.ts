@@ -16,6 +16,7 @@ const tufao = makeSemenBull({
     { id: "p1", date: "2026-01-02", doses: 10, totalBrl: 500, seller: "Alta Genetics" },
     { id: "p2", date: "2026-05-02", doses: 10, totalBrl: 700 },
   ],
+  adjustments: [{ id: "a1", date: "2026-06-01", delta: -2 }],
 });
 const astro = makeSemenBull({ id: "sb-2", name: "Astro", code: undefined, breed: undefined, purchases: [] });
 const cow = (id: string, earTag: string, result: "pregnant" | "open" | null) =>
@@ -37,10 +38,10 @@ describe("semenBullsExportTable", () => {
   it("writes stock, cost and pregnancy rate per bull, in the Touros tab's order", () => {
     const table = semenBullsExportTable(semenBullsByName([tufao, astro]), animals);
     expect(table.rows).toEqual([
-      ["Astro", null, null, null, 0, 0, 0, null, null, 0, 0, null],
-      ["Tufão da Serra", "NEL-4471", "Nelore", "Alta", 20, 3, 17, 60, "2026-05-02", 2, 1, 50],
+      ["Astro", null, null, null, 0, 0, 0, 0, null, null, 0, 0, null],
+      ["Tufão da Serra", "NEL-4471", "Nelore", "Alta", 20, 3, -2, 15, 60, "2026-05-02", 2, 1, 50],
     ]);
-    expect(table.columns[7].kind).toBe("money");
+    expect(table.columns[8].kind).toBe("money");
   });
 });
 

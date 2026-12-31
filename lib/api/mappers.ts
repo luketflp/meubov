@@ -27,6 +27,7 @@ import type {
   PlanGroup,
   PregnancyDiagnosis,
   ReproductionRecord,
+  SemenAdjustment,
   SemenBull,
   SemenPurchase,
   StatementImport,
@@ -55,6 +56,7 @@ import type {
   MovementRow,
   PlanGroupRow,
   PregnancyDiagnosisRow,
+  SemenAdjustmentRow,
   SemenBullRow,
   SemenPurchaseRow,
   StatementImportRow,
@@ -109,8 +111,21 @@ export function toSemenPurchase(row: SemenPurchaseRow): SemenPurchase {
   };
 }
 
-/** Purchases must already be sorted asc by date. */
-export function toSemenBull(row: SemenBullRow, purchases: SemenPurchase[]): SemenBull {
+export function toSemenAdjustment(row: SemenAdjustmentRow): SemenAdjustment {
+  return {
+    id: row.id,
+    date: row.date,
+    delta: row.delta,
+    ...(row.notes ? { notes: row.notes } : {}),
+  };
+}
+
+/** Purchases and adjustments must already be sorted asc by date. */
+export function toSemenBull(
+  row: SemenBullRow,
+  purchases: SemenPurchase[],
+  adjustments: SemenAdjustment[] = []
+): SemenBull {
   return {
     id: row.id,
     name: row.name,
@@ -118,6 +133,7 @@ export function toSemenBull(row: SemenBullRow, purchases: SemenPurchase[]): Seme
     breed: orNothing(row.breed),
     central: orNothing(row.central),
     purchases,
+    ...(adjustments.length > 0 ? { adjustments } : {}),
   };
 }
 
@@ -131,7 +147,7 @@ export function toDiagnosis(row: PregnancyDiagnosisRow): PregnancyDiagnosis {
 }
 
 export function toCalving(row: CalvingRow): Calving {
-  return { date: row.date, calfEarTag: row.calfEarTag };
+  return { id: row.id, date: row.date, calfEarTag: row.calfEarTag };
 }
 
 /**

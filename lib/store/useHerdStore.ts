@@ -33,6 +33,7 @@ import type {
   PlanGroup,
   PregnancyDiagnosis,
   ScheduleTreatmentsInput,
+  SemenAdjustment,
   SemenBull,
   SemenPurchase,
   SeriesFrequency,
@@ -61,7 +62,8 @@ import {
   type Snapshot,
 } from "@/lib/offline/snapshot";
 import { can, type FarmRole, type MemberPreset, type Permissions } from "@/lib/domain/permissions";
-import type { BullRemovalBlock } from "@/lib/domain/semen";
+import { isPartoOf, movePartoWithCalf } from "@/lib/domain/reproduction";
+import { bullStock, type BullRemovalBlock } from "@/lib/domain/semen";
 import { selectActivePermissions } from "@/lib/store/selectors";
 import type { MyInvite } from "@/lib/api/domains/invites/useCases/BrowseMine.useCase";
 import type { ImportAnimalPayload } from "@/lib/domain/herdImport";
@@ -628,6 +630,15 @@ export interface HerdStore extends HerdData {
    */
   removeSemenPurchase: (bullId: string, purchaseId: string) => Promise<boolean>;
   /**
+   * Corrects a bull's stock to the doses counted in the botijão. False when the
+   * stock changed on the server meanwhile (409 stock_changed); the herd is then
+   * reloaded, for the farmer to check the count against the new number.
+   */
+  adjustSemenStock: (
+    bullId: string,
+    input: { counted: number; notes?: string }
+  ) => Promise<boolean>;
+  /**
    * Deletes a bull with its purchases. Null once it is gone; otherwise what
    * the server found holding it (409), after which the herd is reloaded,
    * since the store's picture was behind the server's.
@@ -635,6 +646,12 @@ export interface HerdStore extends HerdData {
   removeSemenBull: (id: string) => Promise<BullRemovalBlock | null>;
   /** Records a calving; false when the calf's ear tag is already in use. */
   recordCalving: (earTag: string, input: NewCalving) => Promise<boolean>;
+  /**
+   * Deletes a parto whose calf is no longer in the herd. False when the server
+   * found the calf there (409 calf_in_herd); the herd is then reloaded, since
+   * the store's picture was behind the server's.
+   */
+  removeCalving: (damEarTag: string, calvingId: number) => Promise<boolean>;
   /** Edits an animal's registration fields (category/breed/birth/lot). */
   /** False when the new ear tag is already taken (409). */
   updateAnimal: (earTag: string, patch: AnimalPatch) => Promise<boolean>;
@@ -900,6 +917,26 @@ function animalIdByEarTag(animals: Animal[], earTag: string): string {
   const animalId = animals.find((animal) => animal.earTag === earTag)?.id;
   if (animalId === undefined) throw new Error(`Animal ${earTag} not found in herd store`);
   return animalId;
+}
+
+/**
+ * The herd after an animal's registration was edited: a corrected brinco or
+ * birth date takes its parto along, as the server just did, without a refetch.
+ */
+function withAnimalChanges(
+  { animals, manejoSessions }: Pick<HerdStore, "animals" | "manejoSessions">,
+  earTag: string,
+  changes: Partial<Animal>
+): Animal[] {
+  const before = animals.find((a) => a.earTag === earTag);
+  if (!before) return animals;
+  const after = { ...before, ...changes };
+  const edited = animals.map((a) => (a === before ? after : a));
+  if (after.earTag === before.earTag && after.birthDate === before.birthDate) return edited;
+  const manejoWeighingIds = new Set(
+    manejoSessions.flatMap((session) => session.animals.flatMap((entry) => entry.weighingId ?? []))
+  );
+  return movePartoWithCalf(edited, before, after, manejoWeighingIds);
 }
 
 /**
@@ -1342,6 +1379,23 @@ async function reloadUnderFila(): Promise<void> {
 
 /** The active farm, for the fila: another farm's ops wait until it is active. */
 const activeFarm = () => useHerdStore.getState().activeFarmId ?? undefined;
+
+/**
+ * Doses of a bull that already left the botijão but not the server's stock: the
+ * passes of this phone still to be sent, and the ones refused for lack of doses,
+ * which go again once the stock is corrected.
+ */
+async function dosesInFila(bullId: string): Promise<number> {
+  const ops = await getOutbox().list(getSyncUser() ?? "", activeFarm() ?? -1);
+  return ops.filter(
+    (op) =>
+      op.kind === "complete" &&
+      op.body.semenBullId === bullId &&
+      (op.state === "queued" ||
+        op.state === "sending" ||
+        (op.state === "conflict" && op.detail?.error === "out_of_stock"))
+  ).length;
+}
 
 /** Hooks the fila's engine to this store (the first call builds it; see wireOffline). */
 function startOffline(): void {
@@ -2736,6 +2790,38 @@ export const useHerdStore = create<HerdStore>()((set, get) => ({
     return true;
   },
 
+  adjustSemenStock: async (bullId, { counted, notes }) => {
+    const queued = await dosesInFila(bullId);
+    const { semenBulls, animals } = get();
+    const bull = semenBulls.find((b) => b.id === bullId);
+    if (!bull) throw new Error(`Semen bull ${bullId} not found in herd store`);
+    const local = animals
+      .flatMap((animal) => animal.reproduction?.breedings ?? [])
+      .filter((b) => b.semenBullId === bullId && b.localOpId !== undefined).length;
+    const { data, error } = await api["semen-bulls"]({ id: bullId }).adjustments.post({
+      counted: counted + queued,
+      // The server does not know the coberturas still on this phone.
+      expected: bullStock(bull, animals).left + local,
+      notes,
+    });
+    if (error) {
+      const detail = error.value as { error?: string };
+      if (error.status === CONFLICT && detail.error === "stock_changed") {
+        await reloadUnderFila();
+        return false;
+      }
+      apiFail("corrigir o estoque", error);
+    }
+    const { adjustment } = data as { adjustment: SemenAdjustment | null };
+    if (adjustment === null) return true;
+    set((s) => ({
+      semenBulls: s.semenBulls.map((b) =>
+        b.id === bullId ? { ...b, adjustments: [...(b.adjustments ?? []), adjustment] } : b
+      ),
+    }));
+    return true;
+  },
+
   removeSemenBull: async (id) => {
     const { error } = await api["semen-bulls"]({ id }).delete();
     if (error) {
@@ -2769,10 +2855,32 @@ export const useHerdStore = create<HerdStore>()((set, get) => ({
       animals: [
         ...withReproduction(s.animals, earTag, (r) => ({
           ...r,
-          calvings: [...r.calvings, calving],
+          // The server replaced the parto this dam still had of the same calf.
+          calvings: [...r.calvings.filter((parto) => !isPartoOf(calf, parto)), calving],
         })),
         calf,
       ],
+    }));
+    return true;
+  },
+
+  removeCalving: async (damEarTag, calvingId) => {
+    const id = animalIdByEarTag(get().animals, damEarTag);
+    const { error } = await api.animals({ id }).calvings({ calvingId }).delete();
+    if (error) {
+      const code = (error.value as { error?: string } | null | undefined)?.error;
+      if (code === "calf_in_herd" || code === "calving_not_found") {
+        // Registered again, or already deleted, on another device: catch up.
+        await reloadUnderFila();
+        return code === "calving_not_found";
+      }
+      apiFail("excluir o nascimento", error);
+    }
+    set((s) => ({
+      animals: withReproduction(s.animals, damEarTag, (r) => ({
+        ...r,
+        calvings: r.calvings.filter((parto) => parto.id !== calvingId),
+      })),
     }));
     return true;
   },
@@ -2787,7 +2895,7 @@ export const useHerdStore = create<HerdStore>()((set, get) => ({
     const { changes } = data as { earTag: string; changes: Partial<Animal> };
     const newTag = changes.earTag ?? earTag;
     set((s) => ({
-      animals: s.animals.map((a) => (a.earTag === earTag ? { ...a, ...changes } : a)),
+      animals: withAnimalChanges(s, earTag, changes),
       // A renamed ear tag must follow the animal into its history, which the
       // server joins by internal id — mirror that here without a refetch.
       ...(newTag !== earTag

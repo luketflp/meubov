@@ -19,10 +19,10 @@ type DeletePurchaseUseCaseResponse = { id: string } | "not_found" | "stock_negat
 type CurrUseCase = _UseCase<DeletePurchaseUseCaseProps, DeletePurchaseUseCaseResponse>;
 
 /**
- * Removes a purchase of a bull. Refused with `stock_negative` when the other
- * purchases would not cover the doses already used; the count runs under the
- * bull's row lock, so a dose taken concurrently is either counted here or waits
- * for this delete.
+ * Removes a purchase of a bull. Refused with `stock_negative` when the stock,
+ * corrections included, holds fewer doses than it bought; the count runs under
+ * the bull's row lock, so a dose taken concurrently is either counted here or
+ * waits for this delete.
  */
 export class DeletePurchaseUseCase implements CurrUseCase {
   private repository: RepositoryType;
@@ -43,7 +43,7 @@ export class DeletePurchaseUseCase implements CurrUseCase {
         .where(and(eq(semenPurchases.id, purchaseId), eq(semenPurchases.bullId, stock.bull.id)))
         .limit(1);
       if (!purchase) return "not_found";
-      if (stock.bought - purchase.doses < stock.used) return "stock_negative";
+      if (stock.left - purchase.doses < 0) return "stock_negative";
 
       await tx.delete(semenPurchases).where(eq(semenPurchases.id, purchase.id));
       return { id: purchase.id };

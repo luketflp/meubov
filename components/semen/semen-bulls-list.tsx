@@ -5,15 +5,16 @@
  * doses left, how many of those bought were used, what a dose costs on average
  * and the latest purchase. Table on desktop, stacked cards on the phone — the
  * same shape as the Coberturas list. A bull's name opens its page; "Registrar
- * compra" adds doses without leaving the list.
+ * compra" adds doses and "Corrigir estoque" sets them to the count of the
+ * botijão without leaving the list.
  *
  * The stock is derived from the store on every render (lib/domain/semen.ts),
  * never read from a counter: a cobertura recorded anywhere in the app shows up
  * here at once.
  *
- * "Novo touro", "Registrar compra" and Excluir need Reprodução edit: a
- * purchase is stock, not money in the Financeiro, and a deleted bull takes its
- * purchases along. The cost per dose shows only to whoever sees Financeiro.
+ * "Novo touro", "Registrar compra", "Corrigir estoque" and Excluir need
+ * Reprodução edit: a purchase is stock, not money in the Financeiro, and a
+ * deleted bull takes its purchases along. The cost per dose shows only to whoever sees Financeiro.
  */
 import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
@@ -24,9 +25,10 @@ import { formatDate } from "@/lib/domain/dates";
 import { formatCurrency, formatNumber } from "@/lib/domain/format";
 import { bullStock } from "@/lib/domain/semen";
 import { DeleteSemenBullButton } from "@/components/semen/delete-semen-bull-button";
-import { semenBullHref } from "@/components/semen/helpers";
+import { semenBullHref, signedDoses } from "@/components/semen/helpers";
 import { SemenBullDialog } from "@/components/semen/semen-bull-dialog";
 import { SemenPurchaseDialog } from "@/components/semen/semen-purchase-dialog";
+import { SemenStockDialog } from "@/components/semen/semen-stock-dialog";
 import { StockPill } from "@/components/semen/stock-pill";
 import { ExportMenu } from "@/components/export/ExportMenu";
 import {
@@ -151,10 +153,18 @@ export function SemenBullsList() {
                     <TableCell className="text-ink">{bull.breed ?? "—"}</TableCell>
                     <TableCell className="text-ink-soft">{bull.central ?? "—"}</TableCell>
                     <TableCell>
-                      <StockPill left={stock.left} />
+                      <div className="flex items-center gap-1">
+                        <StockPill left={stock.left} />
+                        {canEdit ? <SemenStockDialog bull={bull} variant="row" /> : null}
+                      </div>
                     </TableCell>
                     <TableCell className="text-right font-mono text-ink">
                       {formatNumber(stock.used)} de {formatNumber(stock.bought)}
+                      {stock.adjusted === 0 ? null : (
+                        <span className="block text-xs text-ink-soft">
+                          ajuste {signedDoses(stock.adjusted)}
+                        </span>
+                      )}
                     </TableCell>
                     {seeMoney ? (
                       <TableCell className="text-right font-mono text-ink">
@@ -201,6 +211,12 @@ export function SemenBullsList() {
                     <span className="font-mono text-ink">
                       {formatNumber(stock.used)} de {formatNumber(stock.bought)}
                     </span>
+                    {stock.adjusted === 0 ? null : (
+                      <>
+                        {" · ajuste "}
+                        <span className="font-mono text-ink">{signedDoses(stock.adjusted)}</span>
+                      </>
+                    )}
                     {!seeMoney || stock.avgCostPerDose === null ? null : (
                       <>
                         {" · "}
@@ -217,7 +233,12 @@ export function SemenBullsList() {
                       <span className="font-mono text-ink">{formatDate(stock.lastPurchase)}</span>
                     </p>
                   )}
-                  {canEdit ? <SemenPurchaseDialog bull={bull} variant="card" /> : null}
+                  {canEdit ? (
+                    <>
+                      <SemenPurchaseDialog bull={bull} variant="card" />
+                      <SemenStockDialog bull={bull} variant="card" />
+                    </>
+                  ) : null}
                 </li>
               );
             })}

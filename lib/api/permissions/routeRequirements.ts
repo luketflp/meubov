@@ -50,6 +50,7 @@ export const ROUTE_REQUIREMENTS: Readonly<Record<string, RouteRequirement>> = {
 
   "POST /api/herd/animals/:id/breedings": edit("reproduction"),
   "POST /api/herd/animals/:id/calvings": edit("reproduction"),
+  "DELETE /api/herd/animals/:id/calvings/:calvingId": edit("reproduction"),
   "POST /api/herd/animals/:id/diagnoses": edit("reproduction"),
   "DELETE /api/herd/animals/:id/diagnoses/:breedingId": edit("reproduction"),
   "POST /api/herd/births/import": edit("reproduction"),
@@ -60,6 +61,7 @@ export const ROUTE_REQUIREMENTS: Readonly<Record<string, RouteRequirement>> = {
   // A purchase is stock, not money in the Financeiro.
   "POST /api/herd/semen-bulls/:id/purchases": edit("reproduction"),
   "DELETE /api/herd/semen-bulls/:id/purchases/:purchaseId": edit("reproduction"),
+  "POST /api/herd/semen-bulls/:id/adjustments": edit("reproduction"),
 
   "POST /api/herd/treatments/schedule": edit("sanitary"),
   "POST /api/herd/treatments/complete": edit("sanitary"),

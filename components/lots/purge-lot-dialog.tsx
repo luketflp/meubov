@@ -17,6 +17,7 @@ import { sessionHasMoney } from "@/lib/domain/moneyRedaction";
 import { lotPurge } from "@/lib/store/selectors";
 import { useHerdStore } from "@/lib/store/useHerdStore";
 import { useCan } from "@/lib/store/usePermissions";
+import { ReproductionPurgeNote } from "@/components/herd/ReproductionPurgeNote";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -105,7 +106,11 @@ function PurgeLotForm({
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(false);
 
-  const { heads, emptied, openManejo } = lotPurge(lot.id, animals, manejoSessions);
+  const { heads, calvings, doses, emptied, openManejo } = lotPurge(
+    lot.id,
+    animals,
+    manejoSessions
+  );
   const withMoney = emptied.some(sessionHasMoney);
   const financeBlocked = withMoney && !canEditFinance;
   const blocked = openManejo || refused || financeBlocked;
@@ -139,6 +144,8 @@ function PurgeLotForm({
           saiu dele (morte, venda) continua no histórico. Não tem como desfazer.
         </DialogDescription>
       </DialogHeader>
+
+      <ReproductionPurgeNote calvings={calvings} doses={doses} />
 
       {emptied.length > 0 ? (
         <div className="grid gap-1.5 text-sm">

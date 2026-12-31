@@ -8,6 +8,7 @@ const { state } = vi.hoisted(() => ({
     inserts: [] as unknown[],
     deletes: 0,
     returning: [] as unknown[][],
+    wheres: [] as unknown[],
   },
 }));
 
@@ -15,6 +16,8 @@ vi.mock("@/lib/db", async () => ({
   db: (await import("@/lib/api/__tests__/dbStub")).createDbStub(state),
 }));
 
+import type { SQL } from "drizzle-orm";
+import { renderSql } from "@/lib/api/__tests__/dbStub";
 import { RemoveLotUseCase } from "../Delete.useCase";
 
 const lot = {
@@ -27,7 +30,10 @@ const lot = {
   hectares: null,
   boundary: null,
 };
-const herd = [{ id: "a-1" }, { id: "a-2" }];
+const herd = [
+  { id: "a-1", earTag: "BZ52", birthDate: "2026-09-07" },
+  { id: "a-2", earTag: "MT100", birthDate: "2020-08-01" },
+];
 const session = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
   status: "closed",
@@ -42,6 +48,7 @@ beforeEach(() => {
   state.updates = [];
   state.deletes = 0;
   state.returning = [];
+  state.wheres = [];
 });
 
 describe("removeLot", () => {
@@ -86,6 +93,14 @@ describe("removeLot", () => {
       [],
       [session("s-1", { totalAmountBrl: 9000 }), session("s-2"), session("s-2")],
       [{ id: "s-1" }],
+      [
+        // On a dam of another lote, dated before the birth date was corrected.
+        { id: 11, damId: "d-1", calfEarTag: "BZ52", date: "2026-07-09" },
+        // An older calf that carried the same brinco keeps its parto.
+        { id: 12, damId: "d-1", calfEarTag: "BZ52", date: "2024-09-01" },
+        // A dam of this lote takes hers by cascade.
+        { id: 13, damId: "a-2", calfEarTag: "BZ52", date: "2026-09-07" },
+      ],
       [],
     ];
     state.returning = [[{ ...lot, deletedAt: new Date("2026-10-29T12:00:00Z") }]];
@@ -95,7 +110,11 @@ describe("removeLot", () => {
       purge: { canEditFinance: false },
     });
     expect(result).toMatchObject({ lot: { id: "lot-9", deletedAt: "2026-10-29T12:00:00.000Z" } });
-    expect(state.deletes).toBe(1);
+    expect(state.deletes).toBe(2);
+    const partos = state.wheres
+      .map((where) => renderSql(where as SQL))
+      .find(({ sql }) => sql.startsWith('"calvings"."id" in'));
+    expect(partos?.params).toEqual([11]);
     expect(state.updates).toEqual([
       { deletedAt: expect.any(Date) },
       { movementId: null },

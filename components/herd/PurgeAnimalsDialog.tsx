@@ -20,6 +20,7 @@ import { useHerdStore } from "@/lib/store/useHerdStore";
 import { useCan } from "@/lib/store/usePermissions";
 import { cn } from "@/lib/utils";
 import { BOTTOM_SHEET } from "@/components/ui/bottom-sheet";
+import { ReproductionPurgeNote } from "@/components/herd/ReproductionPurgeNote";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -93,7 +94,7 @@ function PurgeAnimalsForm({
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState(false);
 
-  const { animalIds, earTags, calvings, emptied, openManejo } = animalsPurge(
+  const { animalIds, earTags, calvings, doses, emptied, openManejo } = animalsPurge(
     ids,
     animals,
     manejoSessions
@@ -133,13 +134,7 @@ function PurgeAnimalsForm({
 
       <div className="grid gap-1.5 text-sm">
         <p className="font-mono text-ink">{formatEarTagList([...earTags].sort(compareEarTags))}</p>
-        {calvings > 0 ? (
-          <p className="text-ink-soft">
-            {calvings === 1
-              ? "Sai também o parto registrado na mãe."
-              : `Saem também os ${calvings} partos registrados nas mães.`}
-          </p>
-        ) : null}
+        <ReproductionPurgeNote calvings={calvings} doses={doses} />
       </div>
 
       {emptied.length > 0 ? (

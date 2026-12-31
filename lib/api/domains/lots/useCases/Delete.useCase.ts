@@ -3,6 +3,7 @@ import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   animals,
+  calvings,
   lotPlacements,
   lots,
   manejoSessionAnimals,
@@ -15,6 +16,7 @@ import {
   toLot,
   toLotPlacement,
 } from "@/lib/api/mappers";
+import { partosOfCalves } from "@/lib/api/domains/reproduction/_shared/calfPartos";
 import { __throwOnBrowser } from "@/lib/api/utils/throwOnBrowser";
 
 import type { RepositoryType } from "@/lib/api/@types/repoTypes";
@@ -63,7 +65,8 @@ type CurrUseCase = _UseCase<RemoveLotUseCaseProps, RemoveLotUseCaseResponse>;
  *
  * `purge` is for a lot entered by mistake: its active animals go for good, and
  * their weighings, treatments, coberturas, partos and passes go with them by
- * cascade. A manejo left without any animal is deleted the way "Excluir manejo"
+ * cascade. The parto that brought a calf of the lote in goes too, on a dam that
+ * stays. A manejo left without any animal is deleted the way "Excluir manejo"
  * does it. Animals that already left the lot stay, as does the lot row they
  * point at. Every refusal comes before the first write, since a transaction
  * that returns one still commits.
@@ -88,19 +91,18 @@ export class RemoveLotUseCase implements CurrUseCase {
 
       // Locked, so a pass or a weighing on one of them waits for the purge
       // and then finds no animal.
-      const herdIds = (
-        await tx
-          .select({ id: animals.id })
-          .from(animals)
-          .where(
-            and(
-              eq(animals.farmId, farmId),
-              eq(animals.lotId, id),
-              eq(animals.active, true)
-            )
+      const herd = await tx
+        .select({ id: animals.id, earTag: animals.earTag, birthDate: animals.birthDate })
+        .from(animals)
+        .where(
+          and(
+            eq(animals.farmId, farmId),
+            eq(animals.lotId, id),
+            eq(animals.active, true)
           )
-          .for("update")
-      ).map((animal) => animal.id);
+        )
+        .for("update");
+      const herdIds = herd.map((animal) => animal.id);
       if (herdIds.length > 0 && !purge) return "lot_occupied";
 
       const [openDestinationSession] = await tx
@@ -158,6 +160,14 @@ export class RemoveLotUseCase implements CurrUseCase {
         if (!purge.canEditFinance && [...touched.values()].some(hasMoney)) {
           return "finance_required";
         }
+
+        // A dam of the lote takes her partos by cascade; one that stays loses
+        // the parto that brought a calf of the lote in.
+        const purged = new Set(herdIds);
+        const partoIds = (await partosOfCalves(tx, farmId, herd))
+          .filter((parto) => !purged.has(parto.damId))
+          .map((parto) => parto.id);
+        if (partoIds.length > 0) await tx.delete(calvings).where(inArray(calvings.id, partoIds));
 
         await tx.delete(animals).where(inArray(animals.id, herdIds));
         const emptiedIds = [...touched.keys()];

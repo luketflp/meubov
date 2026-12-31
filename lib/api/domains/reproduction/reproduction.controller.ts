@@ -12,6 +12,7 @@ import { farmPlugin } from "@/lib/api/plugins/farm";
 import { AddBreedingUseCase } from "./useCases/AddBreeding.useCase";
 import { AddCalvingUseCase } from "./useCases/AddCalving.useCase";
 import { ClearDiagnosisUseCase } from "./useCases/ClearDiagnosis.useCase";
+import { RemoveCalvingUseCase } from "./useCases/RemoveCalving.useCase";
 import { SetDiagnosisUseCase } from "./useCases/SetDiagnosis.useCase";
 import {
   NewBreedingBody,
@@ -85,4 +86,23 @@ export const reproductionController = new Elysia({ prefix: "/animals/:id" })
       return result;
     },
     { farm: true, body: NewCalvingBody }
+  )
+  .delete(
+    "/calvings/:calvingId",
+    async ({ farmId, params, status }) => {
+      const calvingId = Number(params.calvingId);
+      if (!Number.isInteger(calvingId)) return status(404, { error: "calving_not_found" });
+      const result = await new RemoveCalvingUseCase().run({
+        farmId,
+        animalId: params.id,
+        calvingId,
+      });
+      if (result === "animal_not_found" || result === "calving_not_found") {
+        return status(404, { error: result });
+      }
+      if (result === "not_female") return status(422, { error: result });
+      if (result === "calf_in_herd") return status(409, { error: result });
+      return result;
+    },
+    { farm: true }
   );

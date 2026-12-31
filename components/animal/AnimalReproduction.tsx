@@ -147,7 +147,7 @@ export function AnimalReproduction({ animal }: AnimalReproductionProps) {
             <ul className="mt-2 divide-y divide-hairline">
               {calvings.map((c) => (
                 <li
-                  key={c.calfEarTag}
+                  key={c.id ?? `${c.date}-${c.calfEarTag}`}
                   className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2"
                 >
                   <span className="font-mono text-sm text-ink">{formatDate(c.date)}</span>

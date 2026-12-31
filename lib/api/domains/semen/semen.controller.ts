@@ -1,11 +1,11 @@
 /**
  * Semen bulls — the bulls a farm buys semen from, and each purchase of doses.
  *
- * Stock is not a column: it derives from the purchases and the coberturas that
- * used a dose, so there is no route to set it. A purchase is stock, not money
- * in the Financeiro: every route here asks Reprodução edit in the route table
- * and nothing more. A member who does not see Financeiro still gets the bull
- * and the purchase back without their totals.
+ * Stock is not a column: it derives from the purchases, the coberturas that
+ * used a dose and the corrections to the doses counted, each one an entry of its
+ * own. A purchase is stock, not money in the Financeiro: every route here asks
+ * Reprodução edit in the route table and nothing more. A member who does not see
+ * Financeiro still gets the bull and the purchase back without their totals.
  */
 import { Elysia } from "elysia";
 
@@ -15,11 +15,13 @@ import { can } from "@/lib/domain/permissions";
 
 import { AddBullUseCase } from "./useCases/AddBull.useCase";
 import { AddPurchaseUseCase } from "./useCases/AddPurchase.useCase";
+import { AdjustStockUseCase } from "./useCases/AdjustStock.useCase";
 import { DeleteBullUseCase } from "./useCases/DeleteBull.useCase";
 import { DeletePurchaseUseCase } from "./useCases/DeletePurchase.useCase";
 import { UpdateBullUseCase } from "./useCases/UpdateBull.useCase";
 import {
   NewSemenBullBody,
+  SemenAdjustmentBody,
   SemenBullPatchBody,
   SemenPurchaseBody,
 } from "./schemas/semen.schema";
@@ -93,4 +95,18 @@ export const semenController = new Elysia({ prefix: "/semen-bulls" })
       return result;
     },
     { farm: true }
+  )
+  .post(
+    "/:id/adjustments",
+    async ({ farmId, params, body, status }) => {
+      const result = await new AdjustStockUseCase().run({
+        farmId,
+        bullId: params.id,
+        input: body,
+      });
+      if (result === "not_found") return status(404, { error: result });
+      if (result === "stock_changed") return status(409, { error: result });
+      return result;
+    },
+    { farm: true, body: SemenAdjustmentBody }
   );

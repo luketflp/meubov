@@ -7,6 +7,11 @@ exports[`ROUTE_REQUIREMENTS against the mounted app > is pinned 1`] = `
       "finance",
     ],
   },
+  "DELETE /api/herd/animals/:id/calvings/:calvingId": {
+    "edit": [
+      "reproduction",
+    ],
+  },
   "DELETE /api/herd/animals/:id/diagnoses/:breedingId": {
     "edit": [
       "reproduction",
@@ -397,6 +402,11 @@ exports[`ROUTE_REQUIREMENTS against the mounted app > is pinned 1`] = `
     ],
   },
   "POST /api/herd/semen-bulls": {
+    "edit": [
+      "reproduction",
+    ],
+  },
+  "POST /api/herd/semen-bulls/:id/adjustments": {
     "edit": [
       "reproduction",
     ],

@@ -9,6 +9,7 @@ import {
   statementLines,
 } from "@/lib/db/schema";
 import { hasMoney } from "@/lib/domain/moneyRedaction";
+import { partosOfCalves } from "@/lib/api/domains/reproduction/_shared/calfPartos";
 import { __throwOnBrowser } from "@/lib/api/utils/throwOnBrowser";
 
 import type { RepositoryType } from "@/lib/api/@types/repoTypes";
@@ -43,10 +44,10 @@ type CurrUseCase = _UseCase<PurgeAnimalsUseCaseProps, PurgeAnimalsUseCaseRespons
 /**
  * Deletes animals entered by mistake for good — "Excluir" on the herd's
  * selection. Their weighings, treatments, coberturas, partos and passes go
- * with them by cascade, and so does the parto that brought each one in: the
- * dam's calving naming the calf on its birth date, written with it by an
- * import or "Registrar nascimento", so entering the calf again does not give
- * the dam a second parto. A manejo left without any animal is deleted the way
+ * with them by cascade, and so does the parto that brought each one in, written
+ * on the dam by an import or "Registrar nascimento" (see partosOfCalves), so no
+ * birth is left without its calf and entering it again does not give the dam a
+ * second parto. A manejo left without any animal is deleted the way
  * "Excluir manejo" does it.
  *
  * Only active animals of this farm go; an id of another farm, of an animal
@@ -119,27 +120,10 @@ export class PurgeAnimalsUseCase implements CurrUseCase {
       }
 
       // A dam deleted here takes her partos by cascade; the others lose the one
-      // that names the calf on its birth date. The date tells it from an older
-      // calf that carried the same brinco.
-      const birthByTag = new Map(herd.map((animal) => [animal.earTag, animal.birthDate]));
+      // that brought the calf in.
       const purged = new Set(herdIds);
-      const partoIds = (
-        await tx
-          .select({
-            id: calvings.id,
-            damId: calvings.animalId,
-            calfEarTag: calvings.calfEarTag,
-            date: calvings.date,
-          })
-          .from(calvings)
-          .innerJoin(animals, eq(calvings.animalId, animals.id))
-          .where(
-            and(eq(animals.farmId, farmId), inArray(calvings.calfEarTag, [...birthByTag.keys()]))
-          )
-      )
-        .filter(
-          (parto) => !purged.has(parto.damId) && birthByTag.get(parto.calfEarTag) === parto.date
-        )
+      const partoIds = (await partosOfCalves(tx, farmId, herd))
+        .filter((parto) => !purged.has(parto.damId))
         .map((parto) => parto.id);
       if (partoIds.length > 0) await tx.delete(calvings).where(inArray(calvings.id, partoIds));
 

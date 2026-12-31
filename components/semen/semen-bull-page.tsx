@@ -2,17 +2,17 @@
 
 /**
  * Página do touro (/reproducao/touros/[id]): one semen bull with
- * its stock, what a dose costs and how often it took, every purchase of doses
- * and every cobertura that used one. Opened from the bull's name on the Touros
- * tab and on the Coberturas list.
+ * its stock, what a dose costs and how often it took, every purchase of doses,
+ * every correction of the stock and every cobertura that used a dose. Opened
+ * from the bull's name on the Touros tab and on the Coberturas list.
  *
- * Everything is derived from the store (lib/domain/semen.ts): the purchases
- * travel inside the bull, the coberturas inside their dams. Deleting a purchase
- * asks nothing first — the server refuses it when its doses were already used,
- * and the toast says so.
+ * Everything is derived from the store (lib/domain/semen.ts): the purchases and
+ * corrections travel inside the bull, the coberturas inside their dams. Deleting
+ * a purchase asks nothing first — the server refuses it when the stock would
+ * turn negative, and the toast says so.
  *
- * Editing the bull, buying and deleting a purchase and deleting the bull need
- * Reprodução edit: a purchase is stock, not money in the Financeiro. A deleted
+ * Editing the bull, correcting its stock, buying and deleting a purchase and
+ * deleting the bull need Reprodução edit: a purchase is stock, not money in the Financeiro. A deleted
  * bull takes its purchases along and the farmer lands back on the Touros tab.
  * Every R$ — cost per dose, the valor total of each purchase and of all of
  * them — shows only to whoever sees Financeiro.
@@ -42,7 +42,8 @@ import { ReadOnlyPill } from "@/components/layout/ReadOnlyPill";
 import { DeleteSemenBullButton } from "@/components/semen/delete-semen-bull-button";
 import { SemenBullDialog } from "@/components/semen/semen-bull-dialog";
 import { SemenPurchaseDialog } from "@/components/semen/semen-purchase-dialog";
-import { dosesLabel, TOUROS_TAB } from "@/components/semen/helpers";
+import { SemenStockDialog } from "@/components/semen/semen-stock-dialog";
+import { dosesLabel, dosesNoun, signedDoses, TOUROS_TAB } from "@/components/semen/helpers";
 import { MonoDoses } from "@/components/semen/stock-pill";
 import { ExportMenu } from "@/components/export/ExportMenu";
 import {
@@ -134,6 +135,14 @@ function BullResumo({ bull, animals, inseminations, seeMoney }: BullResumoProps)
                     : `${formatNumber(purchases)} compras`,
             },
             { label: "Usadas", value: dosesLabel(stock.used) },
+            ...(stock.adjusted === 0
+              ? []
+              : [
+                  {
+                    label: "Ajustes",
+                    value: `${signedDoses(stock.adjusted)} ${dosesNoun(Math.abs(stock.adjusted))}`,
+                  },
+                ]),
           ],
         },
         seeMoney
@@ -179,7 +188,7 @@ function BullPurchases({ bull, animals, seeMoney, canRemove }: BullPurchasesProp
     [bull.purchases]
   );
 
-  /** Deletes the purchase, unless its doses were already used. */
+  /** Deletes the purchase, unless the stock would turn negative. */
   async function onRemove(purchase: SemenPurchase) {
     setRemoving(true);
     try {
@@ -192,7 +201,7 @@ function BullPurchases({ bull, animals, seeMoney, canRemove }: BullPurchasesProp
           ? { messageType: "success", text: "Compra excluída" }
           : {
               messageType: "error",
-              text: "Não dá para excluir: as doses dessa compra já foram usadas.",
+              text: "Não dá para excluir: o estoque ficaria negativo.",
             }
       );
     } catch {
@@ -324,6 +333,35 @@ function BullPurchases({ bull, animals, seeMoney, canRemove }: BullPurchasesProp
   );
 }
 
+/** Correções do estoque: each count that differed from the app, newest first; absent before the first. */
+function BullAdjustments({ bull }: { bull: SemenBull }) {
+  // The server sends them in the order they were made, several a day included.
+  const adjustments = [...(bull.adjustments ?? [])].reverse();
+  if (adjustments.length === 0) return null;
+
+  return (
+    <SectionCard title="Correções do estoque">
+      <ul className="divide-y divide-hairline">
+        {adjustments.map((adjustment) => (
+          <li
+            key={adjustment.id}
+            className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 py-2 text-sm"
+          >
+            <span className="font-mono text-ink">{formatDate(adjustment.date)}</span>
+            <span className="text-ink">
+              <span className="font-mono">{signedDoses(adjustment.delta)}</span>{" "}
+              {dosesNoun(Math.abs(adjustment.delta))}
+            </span>
+            {adjustment.notes ? (
+              <span className="min-w-0 break-words text-ink-soft">{adjustment.notes}</span>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </SectionCard>
+  );
+}
+
 /** Inseminações: every cobertura that used a dose of the bull, newest first. */
 function BullInseminations({ rows }: { rows: BullInsemination[] }) {
   const lookup = useHerdLookup();
@@ -442,6 +480,7 @@ function BullRecord({ bull }: { bull: SemenBull }) {
             {canEdit ? (
               <>
                 <SemenBullDialog bull={bull} />
+                <SemenStockDialog bull={bull} variant="header" />
                 <SemenPurchaseDialog bull={bull} variant="header" />
                 <DeleteSemenBullButton
                   bull={bull}
@@ -460,6 +499,7 @@ function BullRecord({ bull }: { bull: SemenBull }) {
         seeMoney={seeMoney}
       />
       <BullPurchases bull={bull} animals={animals} seeMoney={seeMoney} canRemove={canEdit} />
+      <BullAdjustments bull={bull} />
       <BullInseminations rows={inseminations} />
     </>
   );

@@ -9,6 +9,7 @@ import {
   dosesUsed,
   eligibleForInsemination,
   inseminationBulls,
+  isYoungCalf,
   predominantLotId,
   sessionDosesByBull,
   sessionSemenCost,
@@ -77,6 +78,7 @@ describe("bullStock", () => {
     expect(bullStock(makeSemenBull(), [])).toEqual({
       bought: 0,
       used: 0,
+      adjusted: 0,
       left: 0,
       totalBrl: 0,
       avgCostPerDose: null,
@@ -95,6 +97,7 @@ describe("bullStock", () => {
     expect(bullStock(bull, inseminated("bull-1", 3))).toEqual({
       bought: 60,
       used: 3,
+      adjusted: 0,
       left: 57,
       totalBrl: 2280,
       avgCostPerDose: 38,
@@ -113,10 +116,28 @@ describe("bullStock", () => {
     expect(bullStock(bull, inseminated("bull-1", 3))).toEqual({
       bought: 60,
       used: 3,
+      adjusted: 0,
       left: 57,
       totalBrl: null,
       avgCostPerDose: null,
       lastPurchase: "2026-06-10",
+    });
+  });
+
+  it("adds the corrections to what is left, and to nothing else", () => {
+    const bull = makeSemenBull({
+      purchases: [purchase({ id: "p-1", doses: 30, totalBrl: 900 })],
+      adjustments: [
+        { id: "a-1", date: "2026-12-01", delta: -5 },
+        { id: "a-2", date: "2026-12-09", delta: 2, notes: "palheta achada" },
+      ],
+    });
+    expect(bullStock(bull, inseminated("bull-1", 3))).toMatchObject({
+      bought: 30,
+      used: 3,
+      adjusted: -3,
+      left: 24,
+      avgCostPerDose: 30,
     });
   });
 });
@@ -138,6 +159,15 @@ describe("canRemovePurchase", () => {
 
   it("refuses an unknown purchase", () => {
     expect(canRemovePurchase(bull, "p-9", [])).toBe(false);
+  });
+
+  it("counts the corrections of the stock", () => {
+    const corrected = (delta: number) => ({
+      ...bull,
+      adjustments: [{ id: "a-1", date: "2026-12-09", delta }],
+    });
+    expect(canRemovePurchase(corrected(-1), "p-2", inseminated("bull-1", 40))).toBe(false);
+    expect(canRemovePurchase(corrected(1), "p-2", inseminated("bull-1", 41))).toBe(true);
   });
 });
 
@@ -342,16 +372,43 @@ describe("sessionSemenCost", () => {
 });
 
 describe("eligibleForInsemination", () => {
-  it("takes the active cows and heifers", () => {
+  it("takes any active female, whatever her category", () => {
     expect(eligibleForInsemination(cow("B-001", []))).toBe(true);
     expect(eligibleForInsemination(cow("B-002", [], [], { category: "heifer" }))).toBe(true);
+    // Nothing turns a bezerra into a novilha by age: she must not be stuck out.
+    expect(eligibleForInsemination(cow("NV12", [], [], { category: "calf" }))).toBe(true);
   });
 
-  it("leaves out inactive animals, males and calves", () => {
+  it("leaves out inactive animals and males", () => {
     expect(eligibleForInsemination(cow("B-001", [], [], { active: false }))).toBe(false);
     expect(eligibleForInsemination(makeAnimal({ category: "bull", sex: "male" }))).toBe(false);
     expect(eligibleForInsemination(makeAnimal({ category: "steer", sex: "male" }))).toBe(false);
-    expect(eligibleForInsemination(makeAnimal({ category: "calf", sex: "female" }))).toBe(false);
+    expect(eligibleForInsemination(makeAnimal({ category: "calf", sex: "male" }))).toBe(false);
+  });
+});
+
+describe("isYoungCalf", () => {
+  const born = (birthDate: string, over: Partial<Animal> = {}) =>
+    cow("NV12", [], [], { category: "calf", birthDate, ...over });
+
+  it("holds a bezerra until she completes 12 months", () => {
+    expect(isYoungCalf(born("2025-12-10"), "2026-12-09")).toBe(true);
+    expect(isYoungCalf(born("2025-12-09"), "2026-12-09")).toBe(false);
+  });
+
+  it("never holds a novilha or a vaca: the farmer's own category wins", () => {
+    expect(isYoungCalf(born("2026-10-01", { category: "heifer" }), "2026-12-09")).toBe(false);
+    expect(isYoungCalf(born("2026-10-01", { category: "cow" }), "2026-12-09")).toBe(false);
+  });
+
+  it("counts a birth known only by its year from the end of that year", () => {
+    // "2026" in a planilha is stored as 2026-01-01.
+    expect(isYoungCalf(born("2026-01-01"), "2027-01-01")).toBe(true);
+    expect(isYoungCalf(born("2026-01-01"), "2027-12-31")).toBe(false);
+  });
+
+  it("holds a bezerra whose birth date cannot be read", () => {
+    expect(isYoungCalf(born(""), "2026-12-09")).toBe(true);
   });
 });
 

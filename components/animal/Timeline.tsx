@@ -107,7 +107,7 @@ function buildEvents(
     }
     for (const c of record.calvings) {
       events.push({
-        key: `calving-${c.calfEarTag}`,
+        key: `calving-${c.id ?? `${c.date}-${c.calfEarTag}`}`,
         date: c.date,
         label: "Parto",
         description: (

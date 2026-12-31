@@ -12,6 +12,8 @@ import {
   type LotAssignmentError,
 } from "@/lib/api/domains/animals/useCases/ValidateLotAssignment.useCase";
 
+import { partosOfCalves } from "../_shared/calfPartos";
+
 import type { RepositoryType } from "@/lib/api/@types/repoTypes";
 import type { Sex } from "@/lib/types";
 
@@ -189,7 +191,27 @@ export class ImportBirthsUseCase implements CurrUseCase {
           ? [{ animalId: line.damId, date: line.date, calfEarTag: line.calfEarTag }]
           : []
       );
-      if (partos.length > 0) await tx.insert(calvings).values(partos);
+      if (partos.length > 0) {
+        // A dam may still hold the parto of the same calf, deleted before and
+        // now imported again: the new one takes its place.
+        const damByTag = new Map(partos.map((parto) => [parto.calfEarTag, parto.animalId]));
+        const stale = (
+          await partosOfCalves(
+            tx,
+            farmId,
+            partos.map((parto) => ({ earTag: parto.calfEarTag, birthDate: parto.date }))
+          )
+        ).filter((parto) => damByTag.get(parto.calfEarTag) === parto.damId);
+        if (stale.length > 0) {
+          await tx.delete(calvings).where(
+            inArray(
+              calvings.id,
+              stale.map((parto) => parto.id)
+            )
+          );
+        }
+        await tx.insert(calvings).values(partos);
+      }
 
       const firstWeighings = written.flatMap((line) =>
         line.weightKg === undefined

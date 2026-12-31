@@ -13,8 +13,8 @@ export function semenBullsByName(bulls: readonly SemenBull[]): SemenBull[] {
 }
 
 /**
- * Touros, one row per bull in the order given: identity, doses bought, used and
- * left, cost per dose, last purchase and the pregnancy rate of its diagnosed
+ * Touros, one row per bull in the order given: identity, doses bought, used,
+ * corrected and left, cost per dose, last purchase and the pregnancy rate of its diagnosed
  * coberturas.
  */
 export function semenBullsExportTable(
@@ -36,6 +36,7 @@ export function semenBullsExportTable(
       { header: "Central", value: (i) => i.bull.central ?? null },
       { header: "Doses compradas", kind: "number", value: (i) => i.stock.bought },
       { header: "Doses usadas", kind: "number", value: (i) => i.stock.used },
+      { header: "Ajuste de estoque", kind: "number", value: (i) => i.stock.adjusted },
       { header: "Em estoque", kind: "number", value: (i) => i.stock.left },
       { header: "Custo médio por dose (R$)", kind: "money", value: (i) => i.stock.avgCostPerDose },
       { header: "Última compra", kind: "date", value: (i) => i.stock.lastPurchase },

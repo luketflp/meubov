@@ -46,6 +46,11 @@ export function dosesNoun(doses: number): string {
   return doses === 1 ? "dose" : "doses";
 }
 
+/** A correction of the stock with its sign: "−3", "+2". */
+export function signedDoses(delta: number): string {
+  return `${delta < 0 ? "−" : "+"}${formatNumber(Math.abs(delta))}`;
+}
+
 /** "1 dose", "1.200 doses". */
 export function dosesLabel(doses: number): string {
   return `${formatNumber(doses)} ${dosesNoun(doses)}`;

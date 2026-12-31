@@ -15,6 +15,7 @@ const { state } = vi.hoisted(() => ({
     selectResults: [] as Record<string, unknown>[][],
     inserts: [] as Record<string, unknown>[][],
     selects: 0,
+    deleteWheres: [] as unknown[],
   },
 }));
 
@@ -23,6 +24,7 @@ function selectBuilder() {
   const rows = state.selectResults.shift() ?? [];
   const builder = {
     from: () => builder,
+    innerJoin: () => builder,
     where: () => builder,
     for: () => builder,
     limit: () => builder,
@@ -45,14 +47,27 @@ function insertBuilder() {
   };
 }
 
+function deleteBuilder() {
+  return {
+    where: (condition: unknown) => {
+      state.deleteWheres.push(condition);
+      return Promise.resolve(undefined);
+    },
+  };
+}
+
 vi.mock("@/lib/db", () => ({
   db: {
     select: selectBuilder,
     transaction: (run: (tx: unknown) => unknown) =>
-      Promise.resolve(run({ select: selectBuilder, insert: insertBuilder })),
+      Promise.resolve(
+        run({ select: selectBuilder, insert: insertBuilder, delete: deleteBuilder })
+      ),
   },
 }));
 
+import type { SQL } from "drizzle-orm";
+import { renderSql } from "@/lib/api/__tests__/dbStub";
 import { ImportBirthsUseCase } from "../ImportBirths.useCase";
 
 const BASE = {
@@ -66,9 +81,33 @@ beforeEach(() => {
   state.selectResults = [];
   state.inserts = [];
   state.selects = 0;
+  state.deleteWheres = [];
 });
 
 describe("importBirths", () => {
+  it("replaces the parto a dam kept of a calf deleted before", async () => {
+    state.selectResults = [
+      [{ id: "lot-1" }],
+      [{ id: 9 }],
+      [],
+      [{ id: "dam-1" }],
+      [{ name: "Nelore" }],
+      [
+        // Written when the CSV read 07/09 as 09/07.
+        { id: 11, damId: "dam-1", calfEarTag: "BZ52", date: "2025-07-09" },
+        { id: 12, damId: "dam-2", calfEarTag: "BZ52", date: "2025-07-09" },
+      ],
+    ];
+
+    const result = await new ImportBirthsUseCase().run({
+      farmId: 1,
+      rows: [{ ...BASE, calfEarTag: "BZ52", damId: "dam-1", date: "2025-09-07" }],
+    });
+
+    expect(result).toMatchObject({ imported: ["BZ52"], calvings: 1 });
+    expect(state.deleteWheres.map((where) => renderSql(where as SQL).params)).toEqual([[11]]);
+  });
+
   it("writes calves, partos, weighings and baixas", async () => {
     // the lot, its open placement, taken brincos, dams, the farm's raças
     state.selectResults = [[{ id: "lot-1" }], [{ id: 9 }], [], [{ id: "dam-1" }], [{ name: "Nelore" }]];

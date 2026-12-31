@@ -28,7 +28,7 @@ import { CATEGORY_LABEL } from "@/lib/domain/labels";
 import { currentWeight } from "@/lib/domain/weights";
 import { formatKg } from "@/lib/domain/format";
 import { isPregnantNow } from "@/lib/domain/reproduction";
-import { eligibleForInsemination } from "@/lib/domain/semen";
+import { BREEDING_AGE_MONTHS, eligibleForInsemination, isYoungCalf } from "@/lib/domain/semen";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -121,6 +121,7 @@ function AnimalRow({
   checked,
   onToggle,
   pregnant = false,
+  young = false,
   lotName,
 }: {
   animal: Animal;
@@ -130,6 +131,8 @@ function AnimalRow({
   lotName?: string;
   /** Inseminação: the cow is pregnant now, so she reads muted with "Já prenhe". */
   pregnant?: boolean;
+  /** Inseminação: a bezerra too young for "Selecionar todos", muted with her age limit. */
+  young?: boolean;
 }) {
   const lastWeight = currentWeight(animal);
   return (
@@ -142,7 +145,9 @@ function AnimalRow({
             onChange={onToggle}
             className="size-4 shrink-0 accent-brand"
           />
-          <span className={cn("font-mono font-medium", pregnant ? "text-ink-soft" : "text-ink")}>
+          <span
+            className={cn("font-mono font-medium", pregnant || young ? "text-ink-soft" : "text-ink")}
+          >
             {animal.earTag}
           </span>
           <span className="truncate text-xs text-ink-soft">
@@ -153,6 +158,10 @@ function AnimalRow({
         {pregnant ? (
           <span className="ml-auto inline-flex shrink-0 items-center rounded-md bg-healthy-soft px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-healthy">
             Já prenhe
+          </span>
+        ) : young ? (
+          <span className="ml-auto inline-flex shrink-0 items-center rounded-md bg-attention-soft px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-attention">
+            Menos de {BREEDING_AGE_MONTHS} meses
           </span>
         ) : (
           <span className="ml-auto shrink-0 font-mono text-xs text-ink-soft">
@@ -254,8 +263,8 @@ export function RegisterManejoDialog({
     setOpen(next);
   }
 
-  // The animals the menus count: an inseminação takes only the cows it can
-  // inseminate, and has no categoria filter.
+  // The animals the menus count: an inseminação takes only the females, and has
+  // no categoria filter.
   const pool = useMemo(
     () => activeAnimals(animals).filter((a) => !inseminates || eligibleForInsemination(a)),
     [animals, inseminates]
@@ -310,9 +319,11 @@ export function RegisterManejoDialog({
   const pickedCategoryLabels = categories.map((c) => CATEGORY_LABEL[c]);
 
   // A cow pregnant now stays listed but out of "Selecionar todos": a dose on her
-  // is wasted unless the farmer checks her on purpose.
+  // is wasted unless the farmer checks her on purpose. So does a young bezerra,
+  // who often shares the lote with the cows.
+  const today = todayISO();
   const pickable = inseminates
-    ? selectable.filter((a) => !isPregnantNow(a.reproduction))
+    ? selectable.filter((a) => !isPregnantNow(a.reproduction) && !isYoungCalf(a, today))
     : selectable;
   const allVisibleSelected =
     pickable.length > 0 && pickable.every((a) => fields.earTags.includes(a.earTag));
@@ -797,7 +808,7 @@ export function RegisterManejoDialog({
             {selectable.length === 0 ? (
               <p className="px-1 py-2 text-xs text-ink-soft">
                 {inseminates
-                  ? "Nenhuma vaca ou novilha ativa com os filtros atuais."
+                  ? "Nenhuma fêmea ativa com os filtros atuais."
                   : "Nenhum animal ativo com os filtros atuais."}
               </p>
             ) : (
@@ -806,6 +817,7 @@ export function RegisterManejoDialog({
                   <input
                     type="checkbox"
                     checked={allVisibleSelected}
+                    disabled={pickable.length === 0}
                     onChange={toggleAllVisible}
                     className="size-4 shrink-0 accent-brand"
                   />
@@ -819,6 +831,7 @@ export function RegisterManejoDialog({
                       checked={fields.earTags.includes(animal.earTag)}
                       onToggle={() => toggleEarTag(animal.earTag)}
                       pregnant={inseminates && isPregnantNow(animal.reproduction)}
+                      young={inseminates && isYoungCalf(animal, today)}
                       lotName={mixesLots ? lotNameById.get(animal.lotId) : undefined}
                     />
                   ))}

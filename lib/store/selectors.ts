@@ -5,6 +5,7 @@
 import type {
   Animal,
   Breeding,
+  Calving,
   Category,
   HerdData,
   Invernada,
@@ -18,7 +19,12 @@ import type {
   TreatmentType,
 } from "@/lib/types";
 import { deriveAnimalStatus, deriveTreatmentStatus, attentionReason } from "@/lib/domain/status";
-import { breedingOutcome, type BreedingOutcome } from "@/lib/domain/reproduction";
+import {
+  breedingOutcome,
+  isPartoOf,
+  partoLostItsCalf,
+  type BreedingOutcome,
+} from "@/lib/domain/reproduction";
 import { calculateAdg, herdAdgSamples } from "@/lib/domain/adg";
 import { ageInMonths, daysBetween } from "@/lib/domain/dates";
 import { FLOORS, type Permissions } from "@/lib/domain/permissions";
@@ -53,14 +59,16 @@ export interface LotWithSummary {
 
 /** A calving joined to both animals it involves, for the Nascimentos screen. */
 export interface Birth {
-  /** Stable list key: calvings have no id of their own. */
+  /** Stable list key. */
   key: string;
+  /** The parto's id, what "Excluir" sends; absent without a parto or in an old offline snapshot. */
+  calvingId?: number;
   /** The calving date, which is also the calf's birth date. */
   date: string;
   /** Null for a calf that joined with no parto: imported without a mãe or registered by hand. */
   dam: Animal | null;
   calfEarTag: string;
-  /** The calf in the herd, or null when its ear tag no longer resolves. */
+  /** The calf in the herd, or null when the parto lost it (see partoLostItsCalf). */
   calf: Animal | null;
   /** Weight taken on the day of birth, when one was recorded. */
   birthWeightKg: number | null;
@@ -357,19 +365,40 @@ export function canDeleteLot(
 }
 
 /**
+ * What deleting `herd` takes from the reproduction records: the partos that
+ * brought its calves in, on dams that stay, and the doses its coberturas give
+ * back to the stock of the farm's bulls.
+ */
+function reproductionPurge(herd: Animal[], animals: Animal[]) {
+  const purged = new Set(herd.map((animal) => animal.id));
+  const calfByTag = new Map(herd.map((animal) => [animal.earTag, animal]));
+  return {
+    calvings: animals
+      .filter((dam) => !purged.has(dam.id))
+      .flatMap((dam) => dam.reproduction?.calvings ?? [])
+      .filter((parto) => {
+        const calf = calfByTag.get(parto.calfEarTag);
+        return calf !== undefined && isPartoOf(calf, parto);
+      }).length,
+    doses: herd
+      .flatMap((animal) => animal.reproduction?.breedings ?? [])
+      .filter((breeding) => breeding.semenBullId !== undefined).length,
+  };
+}
+
+/**
  * What "Excluir lote e animais" takes away, mirroring removeLot's purge: the
- * lot's live animals, the manejos only they fill, and whether an open manejo
- * holding one of them (or heading into the lot) refuses it for now.
+ * lot's live animals, the partos and doses of {@link reproductionPurge}, the
+ * manejos only they fill, and whether an open manejo holding one of them (or
+ * heading into the lot) refuses it for now.
  */
 export function lotPurge(lotId: string, animals: Animal[], manejoSessions: ManejoSession[]) {
-  const tags = new Set(
-    activeAnimals(animals)
-      .filter((animal) => animal.lotId === lotId)
-      .map((animal) => animal.earTag)
-  );
+  const herd = activeAnimals(animals).filter((animal) => animal.lotId === lotId);
+  const tags = new Set(herd.map((animal) => animal.earTag));
   const { emptied, openManejo } = manejosOf(tags, manejoSessions);
   return {
     heads: tags.size,
+    ...reproductionPurge(herd, animals),
     emptied,
     openManejo:
       openManejo ||
@@ -381,9 +410,9 @@ export function lotPurge(lotId: string, animals: Animal[], manejoSessions: Manej
 
 /**
  * What "Excluir" on the herd's selection takes away, mirroring purgeAnimals:
- * the live animals among `ids`, the parto that names each one on its birth date
- * on a dam that stays, the manejos only they fill, and whether an open manejo
- * holding one of them refuses it for now.
+ * the live animals among `ids`, the partos and doses of
+ * {@link reproductionPurge}, the manejos only they fill, and whether an open
+ * manejo holding one of them refuses it for now.
  */
 export function animalsPurge(
   ids: ReadonlySet<string>,
@@ -391,17 +420,12 @@ export function animalsPurge(
   manejoSessions: ManejoSession[]
 ) {
   const herd = activeAnimals(animals).filter((animal) => ids.has(animal.id));
-  const purged = new Set(herd.map((animal) => animal.id));
-  const birthByTag = new Map(herd.map((animal) => [animal.earTag, animal.birthDate]));
-  const calvings = animals
-    .filter((dam) => !purged.has(dam.id))
-    .flatMap((dam) => dam.reproduction?.calvings ?? [])
-    .filter((calving) => birthByTag.get(calving.calfEarTag) === calving.date).length;
+  const earTags = herd.map((animal) => animal.earTag);
   return {
-    animalIds: [...purged],
-    earTags: [...birthByTag.keys()],
-    calvings,
-    ...manejosOf(new Set(birthByTag.keys()), manejoSessions),
+    animalIds: herd.map((animal) => animal.id),
+    earTags,
+    ...reproductionPurge(herd, animals),
+    ...manejosOf(new Set(earTags), manejoSessions),
   };
 }
 
@@ -883,14 +907,21 @@ export function recentBirths(
   unrecordedSince: string
 ): Birth[] {
   const byEarTag = new Map(animals.map((animal) => [animal.earTag, animal]));
+  const partosByTag = new Map<string, Calving[]>();
+  for (const parto of animals.flatMap((dam) => dam.reproduction?.calvings ?? [])) {
+    partosByTag.set(parto.calfEarTag, [...(partosByTag.get(parto.calfEarTag) ?? []), parto]);
+  }
   const recorded = animals.flatMap((dam) =>
     (dam.reproduction?.calvings ?? []).map((calving) => {
-      const calf = byEarTag.get(calving.calfEarTag) ?? null;
+      const holder = byEarTag.get(calving.calfEarTag);
+      const partos = partosByTag.get(calving.calfEarTag) ?? [];
+      const calf = holder && !partoLostItsCalf(calving, holder, partos) ? holder : null;
       // The birth weight is the weighing dated the calving itself — a later
       // weighing of the same calf is growth, not how it was born.
       const birthWeighing = calf?.weighings.find((w) => w.date === calving.date);
       return {
-        key: `${dam.id}-${calving.date}-${calving.calfEarTag}`,
+        key: `${dam.id}-${calving.id ?? `${calving.date}-${calving.calfEarTag}`}`,
+        calvingId: calving.id,
         date: calving.date,
         dam,
         calfEarTag: calving.calfEarTag,

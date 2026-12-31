@@ -3,6 +3,7 @@
 exports[`herd API route table > exposes exactly the documented routes 1`] = `
 [
   "DELETE /api/herd/accounts/:id",
+  "DELETE /api/herd/animals/:id/calvings/:calvingId",
   "DELETE /api/herd/animals/:id/diagnoses/:breedingId",
   "DELETE /api/herd/animals/:id/weighings/:weighingId",
   "DELETE /api/herd/attachments/:id",
@@ -90,6 +91,7 @@ exports[`herd API route table > exposes exactly the documented routes 1`] = `
   "POST /api/herd/manejo/:id/close",
   "POST /api/herd/plan-groups",
   "POST /api/herd/semen-bulls",
+  "POST /api/herd/semen-bulls/:id/adjustments",
   "POST /api/herd/semen-bulls/:id/purchases",
   "POST /api/herd/statement-lines/:id/create",
   "POST /api/herd/statement-lines/:id/ignore",
