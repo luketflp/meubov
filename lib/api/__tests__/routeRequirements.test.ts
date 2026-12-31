@@ -64,6 +64,7 @@ describe("ROUTE_REQUIREMENTS", () => {
       "DELETE /api/herd/semen-bulls/:id",
       "POST /api/herd/semen-bulls/:id/purchases",
       "DELETE /api/herd/semen-bulls/:id/purchases/:purchaseId",
+      "POST /api/herd/semen-bulls/:id/adjustments",
     ]) {
       expect(ROUTE_REQUIREMENTS[key]).toEqual({ edit: ["reproduction"] });
     }

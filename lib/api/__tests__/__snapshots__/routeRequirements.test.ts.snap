@@ -406,6 +406,11 @@ exports[`ROUTE_REQUIREMENTS against the mounted app > is pinned 1`] = `
       "reproduction",
     ],
   },
+  "POST /api/herd/semen-bulls/:id/adjustments": {
+    "edit": [
+      "reproduction",
+    ],
+  },
   "POST /api/herd/semen-bulls/:id/purchases": {
     "edit": [
       "reproduction",

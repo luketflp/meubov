@@ -1,9 +1,9 @@
 import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { semenBulls, semenPurchases } from "@/lib/db/schema";
+import { semenAdjustments, semenBulls, semenPurchases } from "@/lib/db/schema";
 import { isUniqueViolation } from "@/lib/api/dbErrors";
-import { toSemenBull, toSemenPurchase } from "@/lib/api/mappers";
+import { toSemenAdjustment, toSemenBull, toSemenPurchase } from "@/lib/api/mappers";
 import { __throwOnBrowser } from "@/lib/api/utils/throwOnBrowser";
 
 import { textOrNull } from "../_shared/text";
@@ -34,8 +34,9 @@ type UpdateBullUseCaseResponse = SemenBull | "not_found" | "duplicate_name";
 type CurrUseCase = _UseCase<UpdateBullUseCaseProps, UpdateBullUseCaseResponse>;
 
 /**
- * Edits a bull of the farm ("Editar") and returns it with its purchases. Only
- * the fields sent change; the name stays unique per farm (`duplicate_name`).
+ * Edits a bull of the farm ("Editar") and returns it whole, with its purchases
+ * and stock corrections. Only the fields sent change; the name stays unique per
+ * farm (`duplicate_name`).
  */
 export class UpdateBullUseCase implements CurrUseCase {
   private repository: RepositoryType;
@@ -71,6 +72,11 @@ export class UpdateBullUseCase implements CurrUseCase {
       .from(semenPurchases)
       .where(eq(semenPurchases.bullId, row.id))
       .orderBy(asc(semenPurchases.date), asc(semenPurchases.id));
-    return toSemenBull(row, purchases.map(toSemenPurchase));
+    const adjustments = await this.repository
+      .select()
+      .from(semenAdjustments)
+      .where(eq(semenAdjustments.bullId, row.id))
+      .orderBy(asc(semenAdjustments.createdAt), asc(semenAdjustments.id));
+    return toSemenBull(row, purchases.map(toSemenPurchase), adjustments.map(toSemenAdjustment));
   };
 }

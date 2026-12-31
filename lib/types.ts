@@ -80,9 +80,19 @@ export interface SemenPurchase {
   seller?: string;
 }
 
+/** One correction of a bull's stock to the doses counted in the botijão. */
+export interface SemenAdjustment {
+  id: string;
+  date: string;
+  /** Doses counted − doses the app had; never zero. */
+  delta: number;
+  notes?: string;
+}
+
 /**
  * Bull the farm buys semen from. Its stock is never stored: it derives from the
- * doses bought and the coberturas that used one (lib/domain/semen.ts).
+ * doses bought, the coberturas that used one and the corrections of the count
+ * (lib/domain/semen.ts).
  */
 export interface SemenBull {
   id: string;
@@ -94,6 +104,8 @@ export interface SemenBull {
   central?: string;
   /** Sorted asc by date. */
   purchases: SemenPurchase[];
+  /** Sorted asc by date; absent when the stock was never corrected, or in an old snapshot. */
+  adjustments?: SemenAdjustment[];
 }
 
 /** Pregnancy diagnosis linked to a breeding. */

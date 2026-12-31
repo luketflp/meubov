@@ -93,7 +93,19 @@ beforeEach(() => {
 describe("updateSemenBull", () => {
   it("sets only the fields sent, trimmed, and clears a blank optional", async () => {
     state.updateResults = [[{ ...BULL_ROW, name: "Tufão", code: null }]];
-    state.selectResults = [[PURCHASE_ROW]];
+    state.selectResults = [
+      [PURCHASE_ROW],
+      [
+        {
+          id: "adj-1",
+          bullId: "bull-1",
+          date: "2026-12-09",
+          delta: -3,
+          notes: null,
+          createdAt: new Date("2026-12-09T12:00:00Z"),
+        },
+      ],
+    ];
 
     const result = await new UpdateBullUseCase().run({
       farmId: 7,
@@ -110,6 +122,8 @@ describe("updateSemenBull", () => {
       purchases: [
         { id: "p-1", date: "2026-08-01", doses: 30, totalBrl: 1140 },
       ],
+      // The store takes this bull whole: without them a rename would undo the correction on screen.
+      adjustments: [{ id: "adj-1", date: "2026-12-09", delta: -3 }],
     });
   });
 

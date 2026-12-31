@@ -3,8 +3,9 @@
  *
  * Nothing here is stored. A bull's stock is the doses its purchases bought minus
  * the coberturas that used one (`Breeding.semenBullId`), counted over every dam
- * the farm ever had — a dose spent on a cow sold since is still gone. A dose
- * costs the average of the purchases. The Touros tab, the bull's page, the brete
+ * the farm ever had — a dose spent on a cow sold since is still gone — plus the
+ * corrections made after counting the botijão. A dose costs the average of the
+ * purchases, whatever was corrected. The Touros tab, the bull's page, the brete
  * and the inseminação details all read this module; the API counts the stock
  * again inside its transaction before it takes a dose.
  *
@@ -31,7 +32,9 @@ import { breedingOutcome, isDiagnosed } from "@/lib/domain/reproduction";
 export interface BullStock {
   bought: number;
   used: number;
-  /** bought − used. */
+  /** Net of the corrections to the counted stock; negative when doses were missing. */
+  adjusted: number;
+  /** bought − used + adjusted. */
   left: number;
   /** Sum of the purchase totals, in BRL; null when a purchase came without its total. */
   totalBrl: number | null;
@@ -65,7 +68,7 @@ function bullBreedings(bullId: string, animals: Animal[]): FarmBreeding[] {
 }
 
 /** What the purchases alone say: doses bought, money spent, cost per dose. */
-function purchased(bull: SemenBull): Omit<BullStock, "used" | "left"> {
+function purchased(bull: SemenBull): Omit<BullStock, "used" | "adjusted" | "left"> {
   const bought = sum(bull.purchases.map((p) => p.doses));
   const totals = bull.purchases.flatMap((p) => (p.totalBrl === undefined ? [] : [p.totalBrl]));
   // One hidden total hides the sum: a partial one would read as the whole spend.
@@ -90,23 +93,23 @@ export function dosesUsed(bullId: string, animals: Animal[]): number {
   return bullBreedings(bullId, animals).length;
 }
 
-/** The bull's stock as the Touros tab shows it: bought, used, left and cost. */
+/** The bull's stock as the Touros tab shows it: bought, used, corrected, left and cost. */
 export function bullStock(bull: SemenBull, animals: Animal[]): BullStock {
   const fromPurchases = purchased(bull);
   const used = dosesUsed(bull.id, animals);
-  return { ...fromPurchases, used, left: fromPurchases.bought - used };
+  const adjusted = sum((bull.adjustments ?? []).map((a) => a.delta));
+  return { ...fromPurchases, used, adjusted, left: fromPurchases.bought - used + adjusted };
 }
 
 /**
- * True when the purchase can go without the stock turning negative: the other
- * purchases still cover every dose used. False for a purchase the bull does not
- * have.
+ * True when the purchase can go without the stock turning negative: what is
+ * left holds at least the doses it bought. False for a purchase the bull does
+ * not have.
  */
 export function canRemovePurchase(bull: SemenBull, purchaseId: string, animals: Animal[]): boolean {
   const purchase = bull.purchases.find((p) => p.id === purchaseId);
   if (!purchase) return false;
-  const { bought, used } = bullStock(bull, animals);
-  return bought - purchase.doses >= used;
+  return bullStock(bull, animals).left >= purchase.doses;
 }
 
 /** Why a bull cannot be deleted; null when nothing holds it. */

@@ -69,6 +69,7 @@ const stockSelects = (used: number, openSessions: Record<string, unknown>[] = []
   [BULL_ROW],
   [{ bought: 60 }],
   [{ used }],
+  [{ adjusted: 0 }],
   openSessions,
 ];
 

@@ -495,7 +495,8 @@ export const treatments = pgTable(
 /**
  * Bull the farm buys semen from (not a herd animal: herd bulls for natural
  * mating are animals of category `bull`). Its stock is never stored — it
- * derives from the purchases and the breedings that used a dose.
+ * derives from the purchases, the breedings that used a dose and the
+ * corrections made after counting the botijão.
  */
 export const semenBulls = pgTable(
   "semen_bulls",
@@ -533,6 +534,31 @@ export const semenPurchases = pgTable(
   (t) => [
     index("semen_purchases_bull_id_idx").on(t.bullId),
     check("semen_purchases_doses_positive", sql`${t.doses} > 0`),
+  ]
+);
+
+/**
+ * One correction of a bull's stock to the doses counted in the botijão: a dose
+ * lost, or used with no cobertura recorded. Stock, never money: purchases, used
+ * doses and the cost per dose stay as they are.
+ */
+export const semenAdjustments = pgTable(
+  "semen_adjustments",
+  {
+    id: text("id").primaryKey(),
+    bullId: text("bull_id")
+      .notNull()
+      .references(() => semenBulls.id, { onDelete: "cascade" }),
+    date: date("date").notNull(),
+    /** Doses counted − doses the app had; negative when some were missing. */
+    delta: integer("delta").notNull(),
+    notes: text("notes"),
+    /** Orders the corrections of one day: a wrong count is often fixed right after. */
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("semen_adjustments_bull_id_idx").on(t.bullId),
+    check("semen_adjustments_delta_not_zero", sql`${t.delta} <> 0`),
   ]
 );
 
@@ -1073,6 +1099,7 @@ export type WeighingRow = typeof weighings.$inferSelect;
 export type TreatmentRow = typeof treatments.$inferSelect;
 export type SemenBullRow = typeof semenBulls.$inferSelect;
 export type SemenPurchaseRow = typeof semenPurchases.$inferSelect;
+export type SemenAdjustmentRow = typeof semenAdjustments.$inferSelect;
 export type BreedingRow = typeof breedings.$inferSelect;
 export type PregnancyDiagnosisRow = typeof pregnancyDiagnoses.$inferSelect;
 export type CalvingRow = typeof calvings.$inferSelect;

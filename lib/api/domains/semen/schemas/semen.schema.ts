@@ -12,6 +12,16 @@ export const SemenPurchaseBody = t.Object({
   seller: t.Optional(t.String()),
 });
 
+/**
+ * Body of POST /semen-bulls/:id/adjustments: the doses counted in the botijão,
+ * and the stock the farmer saw when correcting it.
+ */
+export const SemenAdjustmentBody = t.Object({
+  counted: t.Integer({ minimum: 0 }),
+  expected: t.Integer(),
+  notes: t.Optional(t.String()),
+});
+
 /** Body of POST /semen-bulls. Blank optional texts are stored as null. */
 export const NewSemenBullBody = t.Object({
   name: NonBlankString,

@@ -64,7 +64,12 @@ const BULL_ROW = {
 };
 
 /** The bull lock and its counts: 60 doses bought over two purchases. */
-const stockSelects = (used: number) => [[BULL_ROW], [{ bought: 60 }], [{ used }]];
+const stockSelects = (used: number, adjusted = 0) => [
+  [BULL_ROW],
+  [{ bought: 60 }],
+  [{ used }],
+  [{ adjusted }],
+];
 
 const PURCHASE_ROW = { id: "p-2", doses: 30 };
 
@@ -92,6 +97,16 @@ describe("deleteSemenPurchase", () => {
 
     expect(await run()).toBe("stock_negative");
     expect(state.deletes).toEqual([]);
+  });
+
+  it("counts the corrections of the stock when it decides", async () => {
+    // 60 − 20 − 15 lost = 25 in stock: the 30 of this purchase cannot go.
+    state.selectResults = [...stockSelects(20, -15), [PURCHASE_ROW]];
+    expect(await run()).toBe("stock_negative");
+
+    // 60 − 31 + 1 found = 30 in stock: they can.
+    state.selectResults = [...stockSelects(31, 1), [PURCHASE_ROW]];
+    expect(await run()).toEqual({ id: "p-2" });
   });
 
   it("answers not_found for a bull that is not on the farm", async () => {

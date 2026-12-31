@@ -27,6 +27,7 @@ import {
   movements,
   planGroups,
   pregnancyDiagnoses,
+  semenAdjustments,
   semenBulls,
   semenPurchases,
   statementImports,
@@ -35,7 +36,13 @@ import {
   treatments,
   weighings,
 } from "@/lib/db/schema";
-import type { HerdData, ReproductionRecord, SemenPurchase, Weighing } from "@/lib/types";
+import type {
+  HerdData,
+  ReproductionRecord,
+  SemenAdjustment,
+  SemenPurchase,
+  Weighing,
+} from "@/lib/types";
 import { herdMovements } from "@/lib/domain/movements";
 import { todayISO } from "@/lib/domain/dates";
 import { pairKey } from "@/lib/domain/statements/match";
@@ -57,6 +64,7 @@ import {
   toManejoSessionAnimal,
   toMovement,
   toPlanGroup,
+  toSemenAdjustment,
   toSemenBull,
   toSemenPurchase,
   toTransfer,
@@ -120,6 +128,7 @@ export class LoadHerdUseCase implements CurrUseCase {
       lineSummaryRows,
       reconciledRows,
       planGroupRows,
+      semenAdjustmentRows,
     ] = await Promise.all([
       this.repository.select().from(farm).where(eq(farm.id, farmId)),
       this.repository.select().from(animals).where(eq(animals.farmId, farmId)).orderBy(asc(animals.earTag)),
@@ -260,6 +269,12 @@ export class LoadHerdUseCase implements CurrUseCase {
         .from(planGroups)
         .where(eq(planGroups.farmId, farmId))
         .orderBy(asc(planGroups.name)),
+      this.repository
+        .select({ row: semenAdjustments })
+        .from(semenAdjustments)
+        .innerJoin(semenBulls, eq(semenAdjustments.bullId, semenBulls.id))
+        .where(eq(semenBulls.farmId, farmId))
+        .orderBy(asc(semenAdjustments.createdAt), asc(semenAdjustments.id)),
     ]);
 
     const weighingsByAnimal = new Map<string, Weighing[]>();
@@ -297,6 +312,12 @@ export class LoadHerdUseCase implements CurrUseCase {
       const list = purchasesByBull.get(row.bullId) ?? [];
       list.push(toSemenPurchase(row));
       purchasesByBull.set(row.bullId, list);
+    }
+    const adjustmentsByBull = new Map<string, SemenAdjustment[]>();
+    for (const { row } of semenAdjustmentRows) {
+      const list = adjustmentsByBull.get(row.bullId) ?? [];
+      list.push(toSemenAdjustment(row));
+      adjustmentsByBull.set(row.bullId, list);
     }
 
     const seriesById = new Map(seriesRows.map((row) => [row.id, row]));
@@ -344,7 +365,9 @@ export class LoadHerdUseCase implements CurrUseCase {
       transfers: transferRows.map(toTransfer),
       reconciledIds: reconciledRows.map(pairKey).filter((key): key is string => key !== undefined),
       customCategories: customCategoryRows.map(toCustomCategory),
-      semenBulls: semenBullRows.map((row) => toSemenBull(row, purchasesByBull.get(row.id) ?? [])),
+      semenBulls: semenBullRows.map((row) =>
+        toSemenBull(row, purchasesByBull.get(row.id) ?? [], adjustmentsByBull.get(row.id))
+      ),
       farm: farmRows.length
         ? toFarmData(farmRows[0])
         : { name: "", municipality: "", stateRegistration: "", manager: "", safraStartMonth: 10 },
