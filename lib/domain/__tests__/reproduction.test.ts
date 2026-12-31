@@ -13,7 +13,10 @@ import {
   isDiagnosed,
   isPartoOf,
   isPregnantNow,
+  movePartoWithCalf,
+  partoLostItsCalf,
 } from "@/lib/domain/reproduction";
+import { makeAnimal } from "./fixtures";
 
 const emptyRecord: ReproductionRecord = { breedings: [], diagnoses: [], calvings: [] };
 
@@ -294,5 +297,89 @@ describe("isPartoOf", () => {
 
   it("leaves the parto of last season's calf that carried the same brinco", () => {
     expect(isPartoOf(calf, { date: "2025-09-10", calfEarTag: "BZ52" })).toBe(false);
+  });
+});
+
+describe("partoLostItsCalf", () => {
+  const swapped = { id: 1, date: "2026-07-09", calfEarTag: "BZ52" };
+  const right = { id: 2, date: "2026-09-07", calfEarTag: "BZ52" };
+
+  it("is true when no animal carries the brinco", () => {
+    expect(partoLostItsCalf(swapped, undefined, [swapped])).toBe(true);
+  });
+
+  it("is true for the old row once the calf was registered again with its own parto", () => {
+    const calf = { birthDate: "2026-09-07" };
+    expect(partoLostItsCalf(swapped, calf, [swapped, right])).toBe(true);
+    expect(partoLostItsCalf(right, calf, [swapped, right])).toBe(false);
+  });
+
+  it("keeps the only parto of a calf, even dated another day", () => {
+    expect(partoLostItsCalf(swapped, { birthDate: "2026-09-07" }, [swapped])).toBe(false);
+  });
+});
+
+describe("movePartoWithCalf", () => {
+  const dam = makeAnimal({
+    id: "d-1",
+    earTag: "MT100",
+    sex: "female",
+    category: "cow",
+    reproduction: {
+      breedings: [],
+      diagnoses: [],
+      calvings: [
+        { id: 1, date: "2024-08-01", calfEarTag: "BZ52" },
+        { id: 2, date: "2026-07-09", calfEarTag: "BZ52" },
+      ],
+    },
+  });
+  const calf = makeAnimal({
+    id: "c-1",
+    earTag: "BZ52A",
+    birthDate: "2026-09-07",
+    weighings: [
+      { date: "2026-07-09", weightKg: 31 },
+      { date: "2026-08-20", weightKg: 60 },
+    ],
+  });
+  const before = { earTag: "BZ52", birthDate: "2026-07-09" };
+
+  it("gives the parto the calf's new brinco and birth date, birth weighing along", () => {
+    const [movedDam, movedCalf] = movePartoWithCalf([dam, calf], before, calf);
+    expect(movedDam.reproduction?.calvings).toEqual([
+      { id: 1, date: "2024-08-01", calfEarTag: "BZ52" },
+      { id: 2, date: "2026-09-07", calfEarTag: "BZ52A" },
+    ]);
+    expect(movedCalf.weighings).toEqual([
+      { date: "2026-08-20", weightKg: 60 },
+      { date: "2026-09-07", weightKg: 31 },
+    ]);
+  });
+
+  it("leaves the stale parto of the brinco where it is, once the calf has its own", () => {
+    const own = { id: 3, date: "2026-08-15", calfEarTag: "BZ60" };
+    const stale = { id: 4, date: "2026-07-09", calfEarTag: "BZ60" };
+    const mother = {
+      ...dam,
+      reproduction: { breedings: [], diagnoses: [], calvings: [stale, own] },
+    };
+    const born = { earTag: "BZ60", birthDate: "2026-08-15" };
+    const [moved] = movePartoWithCalf([mother], born, { earTag: "BZ60", birthDate: "2026-08-16" });
+    expect(moved.reproduction?.calvings).toEqual([stale, { ...own, date: "2026-08-16" }]);
+  });
+
+  it("keeps the day of a weighing a manejo wrote", () => {
+    const weighed = { ...calf, weighings: [{ id: 7, date: "2026-07-09", weightKg: 31 }] };
+    const [, movedCalf] = movePartoWithCalf([dam, weighed], before, weighed, new Set([7]));
+    expect(movedCalf.weighings).toEqual([{ id: 7, date: "2026-07-09", weightKg: 31 }]);
+    // One still waiting in the fila has no entry on the session yet.
+    const queued = { ...calf, weighings: [{ id: -1, date: "2026-07-09", weightKg: 31, localOpId: "op-1" }] };
+    expect(movePartoWithCalf([dam, queued], before, queued)[1].weighings[0].date).toBe("2026-07-09");
+  });
+
+  it("leaves the weighings of an animal without parto alone", () => {
+    const herd = [calf];
+    expect(movePartoWithCalf(herd, before, calf)).toBe(herd);
   });
 });

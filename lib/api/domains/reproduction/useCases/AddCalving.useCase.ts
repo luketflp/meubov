@@ -1,3 +1,4 @@
+import { inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { calvings } from "@/lib/db/schema";
@@ -9,6 +10,7 @@ import {
 } from "@/lib/api/domains/animals/useCases/Insert.useCase";
 import type { LotAssignmentError } from "@/lib/api/domains/animals/useCases/ValidateLotAssignment.useCase";
 
+import { partosOfCalves } from "../_shared/calfPartos";
 import { findDam, type DamError } from "../_shared/findDam";
 
 import type { RepositoryType } from "@/lib/api/@types/repoTypes";
@@ -76,6 +78,19 @@ export class AddCalvingUseCase implements CurrUseCase {
           },
         });
         if (calf === "lot_not_found") return calf;
+        // This dam may still hold the parto of the same calf, deleted before
+        // and now entered again: the new one takes its place.
+        const stale = (
+          await partosOfCalves(tx, farmId, [{ earTag: calf.earTag, birthDate: input.date }])
+        ).filter((parto) => parto.damId === dam.id);
+        if (stale.length > 0) {
+          await tx.delete(calvings).where(
+            inArray(
+              calvings.id,
+              stale.map((parto) => parto.id)
+            )
+          );
+        }
         const [row] = await tx
           .insert(calvings)
           .values({ animalId: dam.id, date: input.date, calfEarTag: calf.earTag })

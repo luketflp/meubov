@@ -131,7 +131,7 @@ export function toDiagnosis(row: PregnancyDiagnosisRow): PregnancyDiagnosis {
 }
 
 export function toCalving(row: CalvingRow): Calving {
-  return { date: row.date, calfEarTag: row.calfEarTag };
+  return { id: row.id, date: row.date, calfEarTag: row.calfEarTag };
 }
 
 /**

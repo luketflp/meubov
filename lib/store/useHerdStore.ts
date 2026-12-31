@@ -61,6 +61,7 @@ import {
   type Snapshot,
 } from "@/lib/offline/snapshot";
 import { can, type FarmRole, type MemberPreset, type Permissions } from "@/lib/domain/permissions";
+import { isPartoOf, movePartoWithCalf } from "@/lib/domain/reproduction";
 import type { BullRemovalBlock } from "@/lib/domain/semen";
 import { selectActivePermissions } from "@/lib/store/selectors";
 import type { MyInvite } from "@/lib/api/domains/invites/useCases/BrowseMine.useCase";
@@ -900,6 +901,26 @@ function animalIdByEarTag(animals: Animal[], earTag: string): string {
   const animalId = animals.find((animal) => animal.earTag === earTag)?.id;
   if (animalId === undefined) throw new Error(`Animal ${earTag} not found in herd store`);
   return animalId;
+}
+
+/**
+ * The herd after an animal's registration was edited: a corrected brinco or
+ * birth date takes its parto along, as the server just did, without a refetch.
+ */
+function withAnimalChanges(
+  { animals, manejoSessions }: Pick<HerdStore, "animals" | "manejoSessions">,
+  earTag: string,
+  changes: Partial<Animal>
+): Animal[] {
+  const before = animals.find((a) => a.earTag === earTag);
+  if (!before) return animals;
+  const after = { ...before, ...changes };
+  const edited = animals.map((a) => (a === before ? after : a));
+  if (after.earTag === before.earTag && after.birthDate === before.birthDate) return edited;
+  const manejoWeighingIds = new Set(
+    manejoSessions.flatMap((session) => session.animals.flatMap((entry) => entry.weighingId ?? []))
+  );
+  return movePartoWithCalf(edited, before, after, manejoWeighingIds);
 }
 
 /**
@@ -2769,7 +2790,8 @@ export const useHerdStore = create<HerdStore>()((set, get) => ({
       animals: [
         ...withReproduction(s.animals, earTag, (r) => ({
           ...r,
-          calvings: [...r.calvings, calving],
+          // The server replaced the parto this dam still had of the same calf.
+          calvings: [...r.calvings.filter((parto) => !isPartoOf(calf, parto)), calving],
         })),
         calf,
       ],
@@ -2787,7 +2809,7 @@ export const useHerdStore = create<HerdStore>()((set, get) => ({
     const { changes } = data as { earTag: string; changes: Partial<Animal> };
     const newTag = changes.earTag ?? earTag;
     set((s) => ({
-      animals: s.animals.map((a) => (a.earTag === earTag ? { ...a, ...changes } : a)),
+      animals: withAnimalChanges(s, earTag, changes),
       // A renamed ear tag must follow the animal into its history, which the
       // server joins by internal id — mirror that here without a refetch.
       ...(newTag !== earTag

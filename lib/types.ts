@@ -107,6 +107,8 @@ export interface PregnancyDiagnosis {
 
 /** Calving record of a female. */
 export interface Calving {
+  /** Server id, what deletes it; absent in the seed and in a snapshot saved before it existed. */
+  id?: number;
   date: string;
   calfEarTag: string;
 }
