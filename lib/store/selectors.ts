@@ -18,7 +18,7 @@ import type {
   TreatmentType,
 } from "@/lib/types";
 import { deriveAnimalStatus, deriveTreatmentStatus, attentionReason } from "@/lib/domain/status";
-import { breedingOutcome, type BreedingOutcome } from "@/lib/domain/reproduction";
+import { breedingOutcome, isPartoOf, type BreedingOutcome } from "@/lib/domain/reproduction";
 import { calculateAdg, herdAdgSamples } from "@/lib/domain/adg";
 import { ageInMonths, daysBetween } from "@/lib/domain/dates";
 import { FLOORS, type Permissions } from "@/lib/domain/permissions";
@@ -357,19 +357,36 @@ export function canDeleteLot(
 }
 
 /**
+ * What deleting `herd` takes from the reproduction records: the partos that
+ * brought its calves in, on dams that stay.
+ */
+function reproductionPurge(herd: Animal[], animals: Animal[]) {
+  const purged = new Set(herd.map((animal) => animal.id));
+  const calfByTag = new Map(herd.map((animal) => [animal.earTag, animal]));
+  return {
+    calvings: animals
+      .filter((dam) => !purged.has(dam.id))
+      .flatMap((dam) => dam.reproduction?.calvings ?? [])
+      .filter((parto) => {
+        const calf = calfByTag.get(parto.calfEarTag);
+        return calf !== undefined && isPartoOf(calf, parto);
+      }).length,
+  };
+}
+
+/**
  * What "Excluir lote e animais" takes away, mirroring removeLot's purge: the
- * lot's live animals, the manejos only they fill, and whether an open manejo
- * holding one of them (or heading into the lot) refuses it for now.
+ * lot's live animals, the partos of {@link reproductionPurge}, the
+ * manejos only they fill, and whether an open manejo holding one of them (or
+ * heading into the lot) refuses it for now.
  */
 export function lotPurge(lotId: string, animals: Animal[], manejoSessions: ManejoSession[]) {
-  const tags = new Set(
-    activeAnimals(animals)
-      .filter((animal) => animal.lotId === lotId)
-      .map((animal) => animal.earTag)
-  );
+  const herd = activeAnimals(animals).filter((animal) => animal.lotId === lotId);
+  const tags = new Set(herd.map((animal) => animal.earTag));
   const { emptied, openManejo } = manejosOf(tags, manejoSessions);
   return {
     heads: tags.size,
+    ...reproductionPurge(herd, animals),
     emptied,
     openManejo:
       openManejo ||
@@ -381,9 +398,9 @@ export function lotPurge(lotId: string, animals: Animal[], manejoSessions: Manej
 
 /**
  * What "Excluir" on the herd's selection takes away, mirroring purgeAnimals:
- * the live animals among `ids`, the parto that names each one on its birth date
- * on a dam that stays, the manejos only they fill, and whether an open manejo
- * holding one of them refuses it for now.
+ * the live animals among `ids`, the partos of
+ * {@link reproductionPurge}, the manejos only they fill, and whether an open
+ * manejo holding one of them refuses it for now.
  */
 export function animalsPurge(
   ids: ReadonlySet<string>,
@@ -391,17 +408,12 @@ export function animalsPurge(
   manejoSessions: ManejoSession[]
 ) {
   const herd = activeAnimals(animals).filter((animal) => ids.has(animal.id));
-  const purged = new Set(herd.map((animal) => animal.id));
-  const birthByTag = new Map(herd.map((animal) => [animal.earTag, animal.birthDate]));
-  const calvings = animals
-    .filter((dam) => !purged.has(dam.id))
-    .flatMap((dam) => dam.reproduction?.calvings ?? [])
-    .filter((calving) => birthByTag.get(calving.calfEarTag) === calving.date).length;
+  const earTags = herd.map((animal) => animal.earTag);
   return {
-    animalIds: [...purged],
-    earTags: [...birthByTag.keys()],
-    calvings,
-    ...manejosOf(new Set(birthByTag.keys()), manejoSessions),
+    animalIds: herd.map((animal) => animal.id),
+    earTags,
+    ...reproductionPurge(herd, animals),
+    ...manejosOf(new Set(earTags), manejoSessions),
   };
 }
 

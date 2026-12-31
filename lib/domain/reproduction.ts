@@ -2,7 +2,9 @@
  * Herd reproduction rules.
  */
 import type {
+  Animal,
   Breeding,
+  Calving,
   ReproductionRecord,
   DiagnosisResult,
   PregnancyDiagnosis,
@@ -90,6 +92,30 @@ export function isPregnantNow(record: ReproductionRecord | undefined): boolean {
   const current = currentDiagnosis(record);
   if (current === null || current.result !== "pregnant") return false;
   return !hasCalvedSince(record, current.breeding.date);
+}
+
+/** What identifies a calf's birth: its brinco and the day it was born. */
+export type CalfBirth = Pick<Animal, "earTag" | "birthDate">;
+
+/** "2026-07-09" → "2026-09-07": how a CSV import used to misread a Brazilian date. */
+function swapDayMonth(iso: string): string {
+  const [year, month, day] = iso.split("-");
+  return `${year}-${day}-${month}`;
+}
+
+/**
+ * True when the parto is the one that brought this calf in. The two are linked
+ * by the brinco as text, and their dates can disagree: one was corrected and the
+ * other was not. A parto less than a gestação away is still this calf's, and so
+ * is one dated its birth with day and month exchanged. Further than that it
+ * belongs to an older calf that carried the same brinco.
+ */
+export function isPartoOf(calf: CalfBirth, parto: Calving): boolean {
+  if (parto.calfEarTag !== calf.earTag) return false;
+  return (
+    Math.abs(daysBetween(calf.birthDate, parto.date)) < GESTATION_DAYS ||
+    parto.date === swapDayMonth(calf.birthDate)
+  );
 }
 
 /** What became of one breeding: its diagnosis and the calving it still forecasts. */

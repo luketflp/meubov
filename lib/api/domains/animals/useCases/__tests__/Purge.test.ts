@@ -74,17 +74,19 @@ describe("purgeAnimals", () => {
       [{ id: "s-1" }],
       [
         { id: 11, damId: "d-1", calfEarTag: "VE1", date: "2026-10-08" },
+        // Corrected only on the calf: its parto still reads 08/10 as 10/08.
+        { id: 14, damId: "d-3", calfEarTag: "VE2", date: "2026-08-10" },
         // An older calf of d-2 that carried the same brinco keeps its parto.
         { id: 12, damId: "d-2", calfEarTag: "VE1", date: "2024-09-01" },
         // A dam deleted with them takes hers by cascade.
         { id: 13, damId: "a-1", calfEarTag: "VE2", date: "2026-10-08" },
       ],
     ];
-    expect(await purge(false)).toEqual({ deleted: ["VE1", "VE2"], calvings: 1, manejos: 1 });
+    expect(await purge(false)).toEqual({ deleted: ["VE1", "VE2"], calvings: 2, manejos: 1 });
     expect(state.deletes).toBe(2);
     const [partos, animals] = state.wheres.slice(4, 6).map((where) => renderSql(where as SQL));
     expect(partos.sql).toContain('"calvings"."id" in');
-    expect(partos.params).toEqual([11]);
+    expect(partos.params).toEqual([11, 14]);
     expect(animals.sql).toContain('"animals"."id" in');
     expect(animals.params).toEqual(["a-1", "a-2"]);
     expect(state.updates).toEqual([{ deletedAt: expect.any(Date) }, { movementId: null }]);

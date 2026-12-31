@@ -11,6 +11,7 @@ import {
   hasCalvedSince,
   breedingOutcome,
   isDiagnosed,
+  isPartoOf,
   isPregnantNow,
 } from "@/lib/domain/reproduction";
 
@@ -269,5 +270,29 @@ describe("isPregnantNow", () => {
       calvings: [],
     };
     expect(isPregnantNow(record)).toBe(false);
+  });
+});
+
+describe("isPartoOf", () => {
+  const calf = { earTag: "BZ52", birthDate: "2026-09-07" };
+
+  it("takes the parto dated the calf's birth", () => {
+    expect(isPartoOf(calf, { date: "2026-09-07", calfEarTag: "BZ52" })).toBe(true);
+    expect(isPartoOf(calf, { date: "2026-09-07", calfEarTag: "BZ56" })).toBe(false);
+  });
+
+  it("takes a parto whose date was corrected only on the calf", () => {
+    // The old CSV import read 07/09 as 09/07.
+    expect(isPartoOf(calf, { date: "2026-07-09", calfEarTag: "BZ52" })).toBe(true);
+  });
+
+  it("takes day and month exchanged even further apart than a gestação", () => {
+    const december = { earTag: "BZ60", birthDate: "2026-12-01" };
+    expect(isPartoOf(december, { date: "2026-01-12", calfEarTag: "BZ60" })).toBe(true);
+    expect(isPartoOf(december, { date: "2026-01-13", calfEarTag: "BZ60" })).toBe(false);
+  });
+
+  it("leaves the parto of last season's calf that carried the same brinco", () => {
+    expect(isPartoOf(calf, { date: "2025-09-10", calfEarTag: "BZ52" })).toBe(false);
   });
 });

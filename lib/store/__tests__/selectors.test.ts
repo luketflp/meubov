@@ -1069,6 +1069,41 @@ describe("lotPurge", () => {
     expect(result.openManejo).toBe(false);
   });
 
+  it("counts the partos its calves leave on dams of other lotes", () => {
+    const calfHere = makeAnimal({
+      id: "a-4",
+      earTag: "BZ52",
+      lotId: "lot-x",
+      birthDate: "2026-09-07",
+    });
+    const damAway = makeAnimal({
+      id: "d-9",
+      earTag: "MT100",
+      lotId: "lot-1",
+      sex: "female",
+      category: "cow",
+      reproduction: {
+        breedings: [],
+        diagnoses: [],
+        calvings: [{ date: "2026-07-09", calfEarTag: "BZ52" }],
+      },
+    });
+    const damHere = makeAnimal({
+      id: "d-8",
+      earTag: "MT200",
+      lotId: "lot-x",
+      sex: "female",
+      category: "cow",
+      reproduction: {
+        breedings: [],
+        diagnoses: [],
+        calvings: [{ date: "2026-09-07", calfEarTag: "BZ52" }],
+      },
+    });
+    const result = lotPurge("lot-x", [calfHere, damAway, damHere], []);
+    expect(result.calvings).toBe(1);
+  });
+
   it("flags an open manejo holding one of its animals or heading into it", () => {
     const chute = makeManejoSession({ animals: [pass("T01")] });
     expect(lotPurge("lot-x", [inLot], [chute]).openManejo).toBe(true);
@@ -1099,6 +1134,11 @@ describe("animalsPurge", () => {
     ]),
   });
   const pass = (earTag: string) => ({ earTag, outcome: "done" as const });
+
+  it("counts the parto of a calf whose birth date was corrected", () => {
+    const corrected = { ...calf, birthDate: "2026-10-08" };
+    expect(animalsPurge(new Set(["c-1"]), [corrected, dam], []).calvings).toBe(1);
+  });
 
   it("takes the live animals ticked and the partos naming them on their birth date", () => {
     const result = animalsPurge(new Set(["c-1", "c-3"]), [calf, other, sold, dam], []);
