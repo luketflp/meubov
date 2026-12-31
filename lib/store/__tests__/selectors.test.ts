@@ -316,6 +316,31 @@ describe("recentBirths", () => {
     expect(birth.calf).toBeNull();
   });
 
+  it("leaves without a calf the stale parto of one registered again with its own", () => {
+    const animals = [
+      dam("dam-1", [
+        { id: 1, date: "2026-07-09", calfEarTag: "BZ52" },
+        { id: 2, date: "2026-09-07", calfEarTag: "BZ52" },
+      ]),
+      calf("BZ52", { birthDate: "2026-09-07" }),
+    ];
+
+    const births = recentBirths(animals, [], SINCE);
+
+    expect(births.map((b) => [b.calvingId, b.calf?.earTag ?? null])).toEqual([
+      [2, "BZ52"],
+      [1, null],
+    ]);
+  });
+
+  it("keeps the calf on its only parto, dated another day", () => {
+    const animals = [
+      dam("dam-1", [{ id: 1, date: "2026-07-09", calfEarTag: "BZ52" }]),
+      calf("BZ52", { birthDate: "2026-09-07" }),
+    ];
+    expect(recentBirths(animals, [], SINCE)[0].calf?.earTag).toBe("BZ52");
+  });
+
   it("keeps the births of a dam that has since left the herd", () => {
     const animals = [
       dam("dam-1", [{ date: "2026-03-02", calfEarTag: "BR-103" }], {

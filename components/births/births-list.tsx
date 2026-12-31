@@ -9,11 +9,15 @@
  *
  * The rows come straight from the herd store: a calving already travels inside
  * its dam's reproduction record, so this screen needs no request of its own.
+ *
+ * A parto whose calf is no longer in the herd says so, and whoever may edit
+ * Reprodução can delete it. A calf that is there is deleted in Rebanho.
  */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Baby, ChevronsUpDown } from "lucide-react";
+import { ArrowDown, ArrowUp, Baby, ChevronsUpDown, Trash2 } from "lucide-react";
 import { useHerdStore } from "@/lib/store/useHerdStore";
+import { useCan } from "@/lib/store/usePermissions";
 import { recentBirths, type Birth } from "@/lib/store/selectors";
 import { herdFlowSince } from "@/lib/store/dashboard";
 import { formatDate, todayISO } from "@/lib/domain/dates";
@@ -26,6 +30,8 @@ import {
   type BirthSort,
   type BirthSortColumn,
 } from "@/components/births/sort-births";
+import { DeleteBirthDialog } from "@/components/births/delete-birth-dialog";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SectionCard } from "@/components/ui/section-card";
 import {
@@ -86,18 +92,49 @@ function SortableHead({
 }
 
 /**
- * The calf's ear tag, linked to its ficha. A calving keeps the tag it was
- * recorded with, so a later ear-tag correction leaves nothing to link to —
- * the tag still shows, as plain text.
+ * The calf's ear tag, linked to its ficha. A parto that lost its calf has
+ * nothing to link to: the tag shows as plain text, with the reason under it.
  */
 function CalfTag({ birth }: { birth: Birth }) {
   if (birth.calf === null) {
-    return <span className="font-mono font-medium text-ink">{birth.calfEarTag}</span>;
+    return (
+      <span className="grid">
+        <span className="font-mono font-medium text-ink">{birth.calfEarTag}</span>
+        <span className="text-xs text-ink-soft">sem bezerro no rebanho</span>
+      </span>
+    );
   }
   return (
     <Link href={`/herd/${birth.calf.id}`} className={linkClass}>
       {birth.calf.earTag}
     </Link>
+  );
+}
+
+/** Only a parto that lost its calf can go from here, and only by the server's id. */
+const isDeletable = (birth: Birth): boolean =>
+  birth.calf === null && birth.dam !== null && birth.calvingId !== undefined;
+
+function DeleteButton({
+  birth,
+  className,
+  onClick,
+}: {
+  birth: Birth;
+  className?: string;
+  onClick: () => void;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={`Excluir nascimento de ${birth.calfEarTag}`}
+      className={cn("text-ink-soft hover:text-overdue", className)}
+      onClick={onClick}
+    >
+      <Trash2 aria-hidden />
+    </Button>
   );
 }
 
@@ -130,6 +167,11 @@ export function BirthsList({
   const lotName = (birth: Birth): string =>
     birth.dam ? (lotNames.get(birth.dam.lotId) ?? "—") : "—";
 
+  const canEdit = useCan("reproduction", "edit");
+  const [deleting, setDeleting] = useState<Birth | null>(null);
+  // The column is there only while a row has something to delete.
+  const showActions = canEdit && births.some(isDeletable);
+
   return (
     <SectionCard title="Nascimentos registrados">
       {births.length === 0 ? (
@@ -153,6 +195,11 @@ export function BirthsList({
                       onSort={(key) => onSortChange(nextBirthSort(sort, key))}
                     />
                   ))}
+                  {showActions ? (
+                    <TableHead className="w-12">
+                      <span className="sr-only">Ações</span>
+                    </TableHead>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -181,6 +228,13 @@ export function BirthsList({
                     <TableCell className="text-right font-mono text-ink">
                       {weightLabel(birth)}
                     </TableCell>
+                    {showActions ? (
+                      <TableCell className="text-right">
+                        {isDeletable(birth) ? (
+                          <DeleteButton birth={birth} onClick={() => setDeleting(birth)} />
+                        ) : null}
+                      </TableCell>
+                    ) : null}
                   </TableRow>
                 ))}
               </TableBody>
@@ -196,8 +250,17 @@ export function BirthsList({
               >
                 <div className="flex items-center justify-between gap-2">
                   <CalfTag birth={birth} />
-                  <span className="font-mono text-xs text-ink-soft">
-                    {formatDate(birth.date)}
+                  <span className="flex items-center gap-1">
+                    <span className="font-mono text-xs text-ink-soft">
+                      {formatDate(birth.date)}
+                    </span>
+                    {canEdit && isDeletable(birth) ? (
+                      <DeleteButton
+                        birth={birth}
+                        className="-my-2 -mr-2 size-11"
+                        onClick={() => setDeleting(birth)}
+                      />
+                    ) : null}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-ink-soft">
@@ -224,6 +287,7 @@ export function BirthsList({
           </ul>
         </>
       )}
+      <DeleteBirthDialog birth={deleting} onOpenChange={(open) => !open && setDeleting(null)} />
     </SectionCard>
   );
 }

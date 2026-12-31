@@ -636,6 +636,12 @@ export interface HerdStore extends HerdData {
   removeSemenBull: (id: string) => Promise<BullRemovalBlock | null>;
   /** Records a calving; false when the calf's ear tag is already in use. */
   recordCalving: (earTag: string, input: NewCalving) => Promise<boolean>;
+  /**
+   * Deletes a parto whose calf is no longer in the herd. False when the server
+   * found the calf there (409 calf_in_herd); the herd is then reloaded, since
+   * the store's picture was behind the server's.
+   */
+  removeCalving: (damEarTag: string, calvingId: number) => Promise<boolean>;
   /** Edits an animal's registration fields (category/breed/birth/lot). */
   /** False when the new ear tag is already taken (409). */
   updateAnimal: (earTag: string, patch: AnimalPatch) => Promise<boolean>;
@@ -2795,6 +2801,27 @@ export const useHerdStore = create<HerdStore>()((set, get) => ({
         })),
         calf,
       ],
+    }));
+    return true;
+  },
+
+  removeCalving: async (damEarTag, calvingId) => {
+    const id = animalIdByEarTag(get().animals, damEarTag);
+    const { error } = await api.animals({ id }).calvings({ calvingId }).delete();
+    if (error) {
+      const code = (error.value as { error?: string } | null | undefined)?.error;
+      if (code === "calf_in_herd" || code === "calving_not_found") {
+        // Registered again, or already deleted, on another device: catch up.
+        await reloadUnderFila();
+        return code === "calving_not_found";
+      }
+      apiFail("excluir o nascimento", error);
+    }
+    set((s) => ({
+      animals: withReproduction(s.animals, damEarTag, (r) => ({
+        ...r,
+        calvings: r.calvings.filter((parto) => parto.id !== calvingId),
+      })),
     }));
     return true;
   },

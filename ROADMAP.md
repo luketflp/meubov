@@ -26,8 +26,10 @@ legível.
   `RegisterCalvingDialog` em `components/animal/`.
 
 Ficou de fora, de propósito: tela de reprodução no menu (matrizes esperando DG,
-previsão de partos, taxa de prenhez), edição e exclusão de registros
-(append-only, como as pesagens) e testes da camada de serviço — que é o item 5.
+previsão de partos, taxa de prenhez), edição de registros e testes da camada de
+serviço — que é o item 5. Exclusão existe só onde o registro ficou sem sentido:
+o diagnóstico (desfazer do Ultrassom) e o parto cujo bezerro já saiu do cadastro
+(tela Nascimentos).
 
 ## 2. Sede no mapa — feito
 

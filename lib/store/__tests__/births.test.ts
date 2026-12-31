@@ -1,14 +1,15 @@
 /**
- * Partos in the store: replacing the stale one when the calf is registered again,
- * and taking it along when the calf's brinco or birth date is corrected. Both
- * mirror the server without a reload.
+ * Partos in the store: deleting one that lost its calf, replacing the stale one
+ * when the calf is registered again, and taking it along when the calf's brinco
+ * or birth date is corrected. The last two mirror the server without a reload.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Calving } from "@/lib/types";
 import { makeAnimal } from "@/lib/domain/__tests__/fixtures";
 
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), info: vi.fn() } }));
-const { calvingPost, animalPatch, herdLoad } = vi.hoisted(() => ({
+const { calvingDelete, calvingPost, animalPatch, herdLoad } = vi.hoisted(() => ({
+  calvingDelete: vi.fn(),
   calvingPost: vi.fn(),
   animalPatch: vi.fn(),
   herdLoad: vi.fn(),
@@ -18,7 +19,7 @@ vi.mock("@/lib/api/client", () => ({
   api: {
     animals: () => ({
       patch: animalPatch,
-      calvings: { post: calvingPost },
+      calvings: Object.assign(() => ({ delete: calvingDelete }), { post: calvingPost }),
     }),
   },
 }));
@@ -57,6 +58,33 @@ beforeEach(() => {
     manejoSessions: [],
     treatments: [],
     offline: false,
+  });
+});
+
+describe("removeCalving", () => {
+  it("takes the parto off the dam", async () => {
+    calvingDelete.mockResolvedValue({ data: { calvingId: 11 }, error: null });
+    expect(await useHerdStore.getState().removeCalving("MT100", 11)).toBe(true);
+    expect(partos()).toEqual([]);
+    expect(herdLoad).not.toHaveBeenCalled();
+  });
+
+  it("answers false and reloads when the server found the calf in the herd", async () => {
+    calvingDelete.mockResolvedValue({
+      data: null,
+      error: { status: 409, value: { error: "calf_in_herd" } },
+    });
+    expect(await useHerdStore.getState().removeCalving("MT100", 11)).toBe(false);
+    expect(herdLoad).toHaveBeenCalledOnce();
+  });
+
+  it("counts as done a parto another device already deleted", async () => {
+    calvingDelete.mockResolvedValue({
+      data: null,
+      error: { status: 404, value: { error: "calving_not_found" } },
+    });
+    expect(await useHerdStore.getState().removeCalving("MT100", 11)).toBe(true);
+    expect(partos()).toEqual([]);
   });
 });
 

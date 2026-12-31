@@ -5,6 +5,7 @@
 import type {
   Animal,
   Breeding,
+  Calving,
   Category,
   HerdData,
   Invernada,
@@ -18,7 +19,12 @@ import type {
   TreatmentType,
 } from "@/lib/types";
 import { deriveAnimalStatus, deriveTreatmentStatus, attentionReason } from "@/lib/domain/status";
-import { breedingOutcome, isPartoOf, type BreedingOutcome } from "@/lib/domain/reproduction";
+import {
+  breedingOutcome,
+  isPartoOf,
+  partoLostItsCalf,
+  type BreedingOutcome,
+} from "@/lib/domain/reproduction";
 import { calculateAdg, herdAdgSamples } from "@/lib/domain/adg";
 import { ageInMonths, daysBetween } from "@/lib/domain/dates";
 import { FLOORS, type Permissions } from "@/lib/domain/permissions";
@@ -53,14 +59,16 @@ export interface LotWithSummary {
 
 /** A calving joined to both animals it involves, for the Nascimentos screen. */
 export interface Birth {
-  /** Stable list key: calvings have no id of their own. */
+  /** Stable list key. */
   key: string;
+  /** The parto's id, what "Excluir" sends; absent without a parto or in an old offline snapshot. */
+  calvingId?: number;
   /** The calving date, which is also the calf's birth date. */
   date: string;
   /** Null for a calf that joined with no parto: imported without a mãe or registered by hand. */
   dam: Animal | null;
   calfEarTag: string;
-  /** The calf in the herd, or null when its ear tag no longer resolves. */
+  /** The calf in the herd, or null when the parto lost it (see partoLostItsCalf). */
   calf: Animal | null;
   /** Weight taken on the day of birth, when one was recorded. */
   birthWeightKg: number | null;
@@ -895,14 +903,21 @@ export function recentBirths(
   unrecordedSince: string
 ): Birth[] {
   const byEarTag = new Map(animals.map((animal) => [animal.earTag, animal]));
+  const partosByTag = new Map<string, Calving[]>();
+  for (const parto of animals.flatMap((dam) => dam.reproduction?.calvings ?? [])) {
+    partosByTag.set(parto.calfEarTag, [...(partosByTag.get(parto.calfEarTag) ?? []), parto]);
+  }
   const recorded = animals.flatMap((dam) =>
     (dam.reproduction?.calvings ?? []).map((calving) => {
-      const calf = byEarTag.get(calving.calfEarTag) ?? null;
+      const holder = byEarTag.get(calving.calfEarTag);
+      const partos = partosByTag.get(calving.calfEarTag) ?? [];
+      const calf = holder && !partoLostItsCalf(calving, holder, partos) ? holder : null;
       // The birth weight is the weighing dated the calving itself — a later
       // weighing of the same calf is growth, not how it was born.
       const birthWeighing = calf?.weighings.find((w) => w.date === calving.date);
       return {
-        key: `${dam.id}-${calving.date}-${calving.calfEarTag}`,
+        key: `${dam.id}-${calving.id ?? `${calving.date}-${calving.calfEarTag}`}`,
+        calvingId: calving.id,
         date: calving.date,
         dam,
         calfEarTag: calving.calfEarTag,
