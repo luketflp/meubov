@@ -50,6 +50,7 @@ export const ROUTE_REQUIREMENTS: Readonly<Record<string, RouteRequirement>> = {
 
   "POST /api/herd/animals/:id/breedings": edit("reproduction"),
   "POST /api/herd/animals/:id/calvings": edit("reproduction"),
+  "DELETE /api/herd/animals/:id/calvings/:calvingId": edit("reproduction"),
   "POST /api/herd/animals/:id/diagnoses": edit("reproduction"),
   "DELETE /api/herd/animals/:id/diagnoses/:breedingId": edit("reproduction"),
   "POST /api/herd/births/import": edit("reproduction"),
