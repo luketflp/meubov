@@ -9,6 +9,7 @@ import {
   dosesUsed,
   eligibleForInsemination,
   inseminationBulls,
+  isYoungCalf,
   predominantLotId,
   sessionDosesByBull,
   sessionSemenCost,
@@ -342,16 +343,43 @@ describe("sessionSemenCost", () => {
 });
 
 describe("eligibleForInsemination", () => {
-  it("takes the active cows and heifers", () => {
+  it("takes any active female, whatever her category", () => {
     expect(eligibleForInsemination(cow("B-001", []))).toBe(true);
     expect(eligibleForInsemination(cow("B-002", [], [], { category: "heifer" }))).toBe(true);
+    // Nothing turns a bezerra into a novilha by age: she must not be stuck out.
+    expect(eligibleForInsemination(cow("NV12", [], [], { category: "calf" }))).toBe(true);
   });
 
-  it("leaves out inactive animals, males and calves", () => {
+  it("leaves out inactive animals and males", () => {
     expect(eligibleForInsemination(cow("B-001", [], [], { active: false }))).toBe(false);
     expect(eligibleForInsemination(makeAnimal({ category: "bull", sex: "male" }))).toBe(false);
     expect(eligibleForInsemination(makeAnimal({ category: "steer", sex: "male" }))).toBe(false);
-    expect(eligibleForInsemination(makeAnimal({ category: "calf", sex: "female" }))).toBe(false);
+    expect(eligibleForInsemination(makeAnimal({ category: "calf", sex: "male" }))).toBe(false);
+  });
+});
+
+describe("isYoungCalf", () => {
+  const born = (birthDate: string, over: Partial<Animal> = {}) =>
+    cow("NV12", [], [], { category: "calf", birthDate, ...over });
+
+  it("holds a bezerra until she completes 12 months", () => {
+    expect(isYoungCalf(born("2025-12-10"), "2026-12-09")).toBe(true);
+    expect(isYoungCalf(born("2025-12-09"), "2026-12-09")).toBe(false);
+  });
+
+  it("never holds a novilha or a vaca: the farmer's own category wins", () => {
+    expect(isYoungCalf(born("2026-10-01", { category: "heifer" }), "2026-12-09")).toBe(false);
+    expect(isYoungCalf(born("2026-10-01", { category: "cow" }), "2026-12-09")).toBe(false);
+  });
+
+  it("counts a birth known only by its year from the end of that year", () => {
+    // "2026" in a planilha is stored as 2026-01-01.
+    expect(isYoungCalf(born("2026-01-01"), "2027-01-01")).toBe(true);
+    expect(isYoungCalf(born("2026-01-01"), "2027-12-31")).toBe(false);
+  });
+
+  it("holds a bezerra whose birth date cannot be read", () => {
+    expect(isYoungCalf(born(""), "2026-12-09")).toBe(true);
   });
 });
 

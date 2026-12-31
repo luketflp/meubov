@@ -19,6 +19,7 @@ import type {
   ReproductionRecord,
   SemenBull,
 } from "@/lib/types";
+import { ageInMonths } from "@/lib/domain/dates";
 import { compareEarTags } from "@/lib/domain/earTags";
 import { breedingOutcome, isDiagnosed } from "@/lib/domain/reproduction";
 
@@ -272,13 +273,28 @@ export function sessionSemenCost(
   };
 }
 
-/** A cow an inseminação can take: an active female, vaca or novilha. */
+/**
+ * A cow an inseminação can take: any active female. The category does not gate
+ * it, since nothing turns a bezerra into a novilha as she grows; a bezerra still
+ * too young only stays out of "Selecionar todos" (see {@link isYoungCalf}).
+ */
 export function eligibleForInsemination(animal: Animal): boolean {
-  return (
-    animal.active &&
-    animal.sex === "female" &&
-    (animal.category === "cow" || animal.category === "heifer")
-  );
+  return animal.active && animal.sex === "female";
+}
+
+/** Until this age a bezerra is a calf at foot: "Bezerro(a): até 12 meses" in Configurações. */
+export const BREEDING_AGE_MONTHS = 12;
+
+/**
+ * True for a bezerra under {@link BREEDING_AGE_MONTHS} on `todayIso`. Only the
+ * bezerra category counts: a novilha or vaca is one because the farmer said so.
+ * A birth known only by its year is stored as January 1st, so it counts from the
+ * end of that year. An unreadable birth date reads as young.
+ */
+export function isYoungCalf(animal: Animal, todayIso: string): boolean {
+  if (animal.category !== "calf") return false;
+  const born = animal.birthDate.replace(/-01-01$/, "-12-31");
+  return !(ageInMonths(born, todayIso) >= BREEDING_AGE_MONTHS);
 }
 
 /**
